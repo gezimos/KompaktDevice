@@ -16,7 +16,7 @@ and their nodes go on the workingset shrinker list, as upstream does since
 5649d113ffce.
 
 The eviction and refault hooks are the ones in Kyle's tree. Swap-ins from
-zram that skip the swap cache find the shadow through 0051's
+zram that skip the swap cache find the shadow through 0053's
 lru_gen_swap_refault().
 
 Only MGLRU stores these shadows. The old LRU on 4.19 has no anon

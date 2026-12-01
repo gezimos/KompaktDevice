@@ -21,7 +21,7 @@ Changed for this tree:
 Left out:
 - 6d8e25c1c545, 7fb533c0eebe, 2c56bd8c8ea6, 5ca4fbca950d and 05eb877a1d73,
   which move the swap cache to XArray and keep shadow entries in it. This
-  tree's swap cache is a radix tree, so 0056 adds the shadow entries there.
+  tree's swap cache is a radix tree, so 0058 adds the shadow entries there.
 - fd88e2ecb440, a process_reclaim fix that is not part of MGLRU.
 
 Off until CONFIG_LRU_GEN is set.

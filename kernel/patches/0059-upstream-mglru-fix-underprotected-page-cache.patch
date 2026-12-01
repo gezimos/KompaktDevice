@@ -51,7 +51,7 @@ Cc: <stable@vger.kernel.org>
 Signed-off-by: Andrew Morton <akpm@linux-foundation.org>
 
 (cherry picked from commit 081488051d28d32569ebb7c7a23572778b2e7d57)
-[ Kompakt: adapted to the MGLRU v10 backport in 0051, which works on pages,
+[ Kompakt: adapted to the MGLRU v10 backport in 0053, which works on pages,
   sets the generation directly in lru_gen_add_page() and names the tier
   helper page_lru_tier(). In v10 a page's refs only count once both
   PG_referenced and PG_workingset are set, so lru_gen_refault() sets
