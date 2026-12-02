@@ -36,9 +36,14 @@ done
 MLS='(typeattributeset mlstrustedobject (sysfs_eink_misc))'
 grep -qxF "$MLS" "$CIL" || printf '%s\n' "$MLS" >> "$CIL"
 
+# DisplayPowerController, in system_server, writes kompakt_wf_hold as it asks for screen-off
+# (frameworks_base 0170): the loader holds frames from then until the panel is down.
+SS='(allow system_server_31_0 sysfs_eink_misc (file (ioctl read write getattr lock append map open watch watch_reads)))'
+grep -qxF "$SS" "$CIL" || printf '%s\n' "$SS" >> "$CIL"
+
 NODES="dither_type dither_param dither_colors eink_temperature temperature_offset
-       refresh_time refresh_mode manual_mode sleep_image
-       kompakt_wf_gu16 kompakt_wf_a2grey kompakt_wf_a2short kompakt_wf_a2frames kompakt_wf_gl16trim kompakt_wf_dither kompakt_wf_dither_cut kompakt_wf_dither_step kompakt_wf_du4 kompakt_wf_dither_edge kompakt_wf_dither_light kompakt_wf_lockclear"
+       refresh_time refresh_mode manual_mode sleep_image sleep_image_repaint sleep_image_defer sleep_image_keep sleep_image_mode sleep_image_page
+       kompakt_wf_gu16 kompakt_wf_a2grey kompakt_wf_a2short kompakt_wf_a2frames kompakt_wf_gl16trim kompakt_wf_dither kompakt_wf_dither_cut kompakt_wf_dither_step kompakt_wf_du4 kompakt_wf_dither_edge kompakt_wf_dither_light kompakt_wf_lockclear kompakt_wf_hold"
 PARAMS="trace measure deghost_every partial partial_max_pct partial_full_every
         semi_partial semi_window auto_busy_pct auto_busy_frames auto_idle_ms"
 
@@ -97,5 +102,8 @@ echo "kompakt_wf_ genfscon=$G"
 test "$G" = "1"
 G=$(grep -cxF "$MLS" "$CIL")
 echo "sysfs_eink_misc mlstrustedobject=$G"
+test "$G" = "1"
+G=$(grep -cxF "$SS" "$CIL")
+echo "system_server may write sysfs_eink_misc=$G"
 test "$G" = "1"
 echo EINK_ACCESS_OK

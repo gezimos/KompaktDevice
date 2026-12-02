@@ -4,6 +4,28 @@ The boot image (kernel and LineageOS recovery) and the vendor images. Each
 KompaktOS release ships these inside its full update package; the recovery
 image is also released here on its own.
 
+## 1.4 (unreleased)
+
+Vendor 353 for Global.
+
+### Mobile network
+
+- **The SIM connects before you unlock.** Since vendor 325 the modem was
+  started from a check of the Offline+ switch at boot, and that check never
+  worked: it set its property with a tool that only prints its usage, so the
+  modem waited until the Kompakt app started it after the first unlock, about
+  74 s after power-on. The check now uses the vendor's own `setprop`, and the
+  modem starts at about 24 s: signal shows on the lock screen, in service
+  about 52 s after power-on (measured on vendor 353).
+  `vendor/scripts/apply-offline-modem-gate.sh`.
+
+### Battery
+
+- **The Wi-Fi driver logs less.** It wrote every firmware hand-off and a link
+  report each second, 61 % of all kernel log lines (34 lines a second). Its
+  log level is now set to warnings, errors and state changes when the driver
+  loads and again each time Wi-Fi starts. `vendor/scripts/apply-wlan-log-level.sh`.
+
 ## 1.3 (2026-11-21)
 
 Boot 284 (released on its own as recovery 1.3), vendor 331 for Global and USA.

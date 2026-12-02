@@ -66,6 +66,7 @@ Ours adds:
 |---|---|---|
 | `/einkinfo/refresh_mode`, `manual_mode`, `temperature_offset`, `log_level` | `sysfs_eink_misc` | `system_app`, `shell` |
 | `/einkinfo/sleep_image` (prefix, so `sleep_image_stock` too) | `sysfs_eink_misc` | `system_app`, `shell` |
+| `/einkinfo/kompakt_wf_` (prefix, every waveform switch and `kompakt_wf_hold`) | `sysfs_eink_misc` | `system_app`, `platform_app`, `shell`; `system_server` for `kompakt_wf_hold`, which `DisplayPowerController` writes |
 | `/module/meink_hal/parameters` (prefix, every parameter) | `sysfs_eink_param` | `system_app`, `shell` |
 
 plus `setattr` for `init` on both types, so the `chmod`s in `init.project.rc`

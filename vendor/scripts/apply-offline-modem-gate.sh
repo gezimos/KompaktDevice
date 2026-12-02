@@ -72,7 +72,7 @@ write_etc "$V/etc/kompakt-modem-gate.sh" 0644 <<'EOF'
 s=0
 read s < /sys/bus/platform/drivers/pmic-codec-accdet/irqkey_state
 if [ "$s" = "1" ]; then m=0; else m=1; fi
-exec /vendor/bin/toybox_vendor setprop vendor.kompakt.modem "$m"
+exec /vendor/bin/toolbox setprop vendor.kompakt.modem "$m"
 EOF
 
 # 3. the property and the probe's domain

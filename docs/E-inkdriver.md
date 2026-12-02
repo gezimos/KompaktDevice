@@ -401,10 +401,10 @@ shutdown for a flat battery shows the flat-battery picture instead.
   not be per app; removed.
 - Free-form per-app dials could leave the panel black with no way back; replaced
   by the fixed modes in §5.
-- An open driver (`kompakt_eink.ko`, drawing in meink's place or checking it in
-  shadow mode), with its own Auto (touch start, DU2 entry) and a ghost cleanup
-  in the GC16 slot, ghosted more than meink in Fast; parked in 1.3, kept
-  in `parked/open-eink-driver/`.
+- A touch-driven Auto (touch start, DU2 entry) and a ghost cleanup in the GC16
+  slot ghosted more than 1.2 in Fast and were dropped from 1.3. They ran with
+  meink drawing; our own driver, `kompakt_eink.ko`, only checked meink then and
+  is back for 1.4: [Open-eink-driver.md](Open-eink-driver.md).
 
 ## 15. Credits
 
