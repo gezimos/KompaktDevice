@@ -6,7 +6,71 @@ image is also released here on its own.
 
 ## 1.4 (unreleased)
 
-Vendor 353 for Global.
+Boot 287, vendor 354 for Global and 354-usa for USA.
+
+### Memory
+
+- **MGLRU.** The kernel's choice of which memory to free is Linux 6.1's
+  multi-gen LRU, backported to 4.19 from Kyle Anderson's kernel for the Palm
+  PVG100, with the swap cache shadow entries it needs added for this tree, so
+  refaults from zram are seen too. On by default. On the owner's phone, in a
+  heavy round of 42 apps, a video and Maps: memory stalls 12.0 to 5.3 s a
+  round, lmkd kills 21.5 to 3. By Jackson Goode. `kernel/patches/0053` to
+  `0059`. Boot 285 on.
+
+### Front light
+
+- **Every brightness number is a step of light.** The previous kernel
+  turned numbers 2 to 10 into light the LED cannot show, so the bottom of
+  the brightness scale did nothing. The front light is now a straight line:
+  each number adds the same light, from the dimmest at 2 to the same top as
+  before at 255. Numbers saved under the old map mean a different light;
+  KompaktOS converts them once at boot, so boot and system go together.
+  `kernel/patches/0060`. Boot 287.
+
+### E-ink
+
+- **Our e-ink driver draws the panel.** `kompakt_eink.ko` renders the frames
+  in place of Mudita's `meink.ko`: the grey conversion and Mudita's dither,
+  the waveform upload, the panel commands and meink's render state machine.
+  meink stays loaded for its waveform table and as the fallback: a boot that
+  never completes with our driver goes back to meink for good, with the
+  reason in `/metadata/kompakt_eink_fallback`. It sends only the newest frame,
+  and sends nothing when no newer one came. Vendor 333 on.
+  `kernel/patches/0052`, `docs/Open-eink-driver.md`.
+- **The sleep screen is painted by the driver**, from the picture in
+  `sleep_image`: dithered to black and white as Fast draws, or in 16 greys
+  (`sleep_image_mode`). A picture written while the phone sleeps is painted on
+  the sleeping panel (`sleep_image_repaint`), and the power-down can wait
+  1.5 s for the first one (`sleep_image_defer`). KompaktOS's always-on display
+  and Kompakt Sleep's screens are drawn this way. `kernel/patches/0052`.
+- **A reading app's page stays when the phone locks** (`sleep_image_keep`,
+  set by the Kompakt app in E-reader mode), and a page written since is
+  painted over it in 16 greys (`sleep_image_page`): KOReader's next page,
+  turned with a volume key while locked. `kernel/patches/0052`.
+- **No black frame at screen-off.** Android hides the app before the panel
+  blanks, and the frame composed in between is black; on e-ink it was painted,
+  and E-reader mode kept it. `kompakt_wf_hold`, written as the screen-off is
+  asked for, holds frames and mode writes until the power-down.
+  `kernel/patches/0052`.
+- **A mode change shows.** A mode write paints nothing by itself, so 150 ms
+  after the last one (400 ms after a wake) the frame goes through again when
+  it was drawn before the change. Switching from Text or Quality into a Fast
+  mode clears black, white, then the frame, so no greys stay; waking under a
+  Fast mode clears the greys a sleep picture or a kept page left.
+  `kernel/patches/0052`.
+- **meink gets the newest frame, not one held through a refresh.** With meink
+  drawing, a gate lets one frame through at a time and reopens when only
+  meink's own time with a frame is left in the pass. Proton Mail scroll in
+  Fast: frame age 196 to 124 ms, outdated frames 63 % to 0 %. By Jackson Goode.
+  `kernel/patches/0051`.
+- **The chosen sleep screen shows from the first lock after power-on.** The
+  e-ink controls were opened to apps at the moment Android says it has
+  booted, which is also when the Kompakt app starts before the first unlock.
+  The Kompakt app found them still closed, and until the first unlock the
+  phone showed Android's always-on display instead of the chosen sleep
+  screen. They now open before Android starts (vendor 354).
+  `vendor/scripts/apply-eink-access.sh`.
 
 ### Mobile network
 
@@ -18,6 +82,14 @@ Vendor 353 for Global.
   modem starts at about 24 s: signal shows on the lock screen, in service
   about 52 s after power-on (measured on vendor 353).
   `vendor/scripts/apply-offline-modem-gate.sh`.
+
+### Fingerprint
+
+- **A vendor without fingerprint, for a phone whose sensor is dead.** When the
+  TEE finds no sensor, the fingerprint HAL crashes on its first call.
+  `vendor/scripts/apply-no-fingerprint.sh` takes the feature away, so Android
+  never starts the fingerprint service and the HAL is not started. Not in the
+  release vendor; flashing the normal vendor of the same build undoes it.
 
 ### Battery
 

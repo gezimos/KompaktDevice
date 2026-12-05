@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:50:28 +0200
+Subject: [PATCH] kompakt: the front light is a straight line, so every
+ number is a step
+
+The square law of 0041 put Android's levels 2 to 10 on PWM duties 1 to 3 of
+4096, which the LED does not show, so the bottom of the brightness scale did
+nothing: ten numbers, one light.
+
+The front light is now a straight line: each level adds the same light,
+(level - 1) * 8 of 4096, so level 2 is duty 8, the dimmest light, and 255 is
+2032, stock's top (half the PWM range). Every level from 2 up is a step of
+light. Level 1, Android's lowest and the light's "off" in the Kompakt app,
+keeps duty 1, invisible, as it had since 0041. The coarse 1023 value for the
+stock paths is a quarter of it. The curve for the eye is Android's brightness
+slider; the kernel adds none.
+
+Finer steps do not work: a test kernel (boot 288) stepped the duty by one at
+the dim end, and the PWM register took each value (widths 9, 10, 11 read back
+from DISP_PWM_CON_1), but most of those steps gave no change of light. The LED
+driver follows steps of about 8.
+
+Every number saved under the square law means a different light now. The
+Kompakt app converts its learned curve, the saved brightness and the
+light-off memory once at boot, and the overlay curve and default brightness
+carry the new numbers, so boot and system go together.
+---
+diff --git a/drivers/misc/mediatek/leds/mt6765/mtk_leds.c b/drivers/misc/mediatek/leds/mt6765/mtk_leds.c
+--- a/drivers/misc/mediatek/leds/mt6765/mtk_leds.c
++++ b/drivers/misc/mediatek/leds/mt6765/mtk_leds.c
+@@ -675,25 +675,30 @@
+ }
+ 
+ /*
+- * Kompakt: the front light's PWM duty, 0 to 2040 of 4096, from Android's level, 0 to 255, by a
+- * square law. Stock mapped the level linearly to 127 duties and those to the PWM in steps of 4,
+- * so the bottom five percent of light, all a front light on e-ink needs, had five steps and every
+- * change of room was a visible jump. The square law keeps stock's top (half the PWM range) and
+- * spends the steps where the eye is; the 12-bit period (ddp_pwm.c) gives four times the steps.
++ * Kompakt: the front light's PWM duty of 4096 from Android's level, 0 to 255, on a straight line:
++ * each level adds the same light, (level - 1) * 8, so 255 is 2032, stock's top (half the PWM
++ * range). Level 1 is Android's lowest and the light's "off" in the Kompakt app: it keeps duty 1,
++ * which the LED does not show, as it had since 0041. The square law of 0041 put levels 2 to 10 on
++ * duties 1 to 3, also invisible, so the bottom of the scale did nothing; here every level from 2
++ * up is a step of light. The curve for the eye is Android's brightness slider, not the kernel.
+  */
+ static int kompakt_frontlight_pwm(int level)
+ {
+ 	if (level <= 0)
+ 		return 0;
+-	return max(1, (level * level * 2040 + 32512) / 65025);
++	if (level == 1)
++		return 1;
++	return (min(level, 255) - 1) * 8;
+ }
+ 
+-/* Kompakt: the same light in a 1023 period, as patch 0041 sent it; used if 4095 does not take. */
++/* Kompakt: the same light in a 1023 period, for what reads the backlight and if 4095 does not take. */
+ static int kompakt_frontlight_coarse(int level)
+ {
+ 	if (level <= 0)
+ 		return 0;
+-	return max(1, (level * level * 510 + 32512) / 65025);
++	if (level == 1)
++		return 1;
++	return (min(level, 255) - 1) * 2;
+ }
+ 
+ void mt_mt65xx_led_set(struct led_classdev *led_cdev, enum led_brightness level)
+@@ -749,7 +754,7 @@
+ 				int coarse = kompakt_frontlight_coarse(level);
+ 
+ 				level = kompakt_frontlight_pwm(level);
+-				pr_info_once("kompakt-frontlight: square-law PWM map, %d of 4096 at full\n",
++				pr_info_once("kompakt-frontlight: linear PWM map, %d of 4096 at full\n",
+ 					     kompakt_frontlight_pwm(255));
+ 				backlight_debug_log(led_data->level, level);
+ 				disp_pq_notify_backlight_changed(coarse);
+-- 
+2.56.0
+
