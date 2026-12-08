@@ -26,6 +26,16 @@ Vendor 353 for Global.
   log level is now set to warnings, errors and state changes when the driver
   loads and again each time Wi-Fi starts. `vendor/scripts/apply-wlan-log-level.sh`.
 
+### E-ink
+
+- **Two things changing at once draw together in the Fast modes.** A frame
+  with two separate changed areas took two panel passes, one after the other;
+  it now takes one. Two areas moving at once update about twice as often
+  (4.7 to 8.6 times a second at Fast speed 5). `kernel/patches/0060`.
+- **No torn frames.** A moving object could be drawn with its top from one
+  frame and its bottom from the next, because a new frame was captured while
+  the last was still being copied. `kernel/patches/0061`.
+
 ## 1.3 (2026-11-21)
 
 Boot 284 (released on its own as recovery 1.3), vendor 331 for Global and USA.
