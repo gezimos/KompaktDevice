@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 22:06:24 -0800
+Subject: [PATCH] kompakt: a frame is not captured while the flush thread
+ copies the last
+
+The capture thread waited for the flush thread only after it had
+captured the next frame into src_pbuf, so a capture could overwrite
+src_pbuf while the flush thread was still comparing and copying it out.
+The panel then drew a torn frame: rows from one frame above, rows from
+the next below, seen as the top of a moving object behind its bottom.
+
+A mutex around the capture and the flush thread's compare and copy
+keeps them apart. Each holds it a few milliseconds; the update rate is
+unchanged.
+
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+index 5f1e59b6f..9e28d3282 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+@@ -195,6 +195,8 @@ unsigned long *src_pbuf = 0;
+ unsigned long *src_pbuf_0 = 0;
+ DEFINE_SPINLOCK(capture_lock);
+ DEFINE_MUTEX(screen_buf_lock);
++/* Kompakt: src_pbuf is never captured into while the flush thread reads it, or a frame tears. */
++static DEFINE_MUTEX(kompakt_pbuf_lock);
+ static DECLARE_WAIT_QUEUE_HEAD(flush_waiter);
+ static DECLARE_WAIT_QUEUE_HEAD(capture_waiter);
+ 
+@@ -2640,6 +2642,7 @@ static int flushlcm_thread(void *data)
+ 			pr_info("kompakt-frame: 3 flush changed=%d\n",
+ 				memcmp(src_pbuf, src_pbuf_0, fbsize) != 0);
+ 
++		mutex_lock(&kompakt_pbuf_lock);
+ 		if(memcmp(src_pbuf, src_pbuf_0, fbsize) != 0 || kompakt_repaint_req)
+ 		{
+ 			kompakt_repaint_req = false;
+@@ -2647,6 +2650,7 @@ static int flushlcm_thread(void *data)
+             //pr_warn("%s@%d Do EINK Update %p:%p\n", __func__, __LINE__, src_pbuf, src_pbuf_0);
+ 			//IT8951_show_logo(&fbi);
+ 			memcpy(src_pbuf_0, src_pbuf, fbsize);
++			mutex_unlock(&kompakt_pbuf_lock);
+ #if defined(CONFIG_PANEL_EINK_TCON) || defined(CONFIG_PANEL_EINK_TCON_MODULE) || defined(CONFIG_EINK_MTKFB_SUPPORT)
+             if(eink_update_func) {
+ 				if (kompakt_frame_trace())
+@@ -2670,6 +2674,8 @@ static int flushlcm_thread(void *data)
+             }
+ #endif
+             mutex_unlock(&screen_buf_lock);
++		} else {
++			mutex_unlock(&kompakt_pbuf_lock);
+ 		}
+ 		//IT8951_show_logo(&fbi);
+ 
+@@ -2715,10 +2721,12 @@ static int capture_thread(void *data)
+ 
+ 		if(need_capture == 1)
+ 		{
++			mutex_lock(&kompakt_pbuf_lock);
+ 			ret = primary_display_capture_framebuffer_ovl(
+ 					(unsigned long)src_pbuf,
+ 					fbsize,
+ 					UFMT_BGRA8888);
++			mutex_unlock(&kompakt_pbuf_lock);
+ 
+ 			//IT8951_show_logo(&fbi);
+ 			if (ret < 0) {

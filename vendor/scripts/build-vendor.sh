@@ -80,11 +80,12 @@ bash $HERE/vendor/scripts/apply-speech-volume.sh $V
 bash $HERE/vendor/scripts/apply-lights-hal.sh $V $LIGHTS
 bash $HERE/vendor/scripts/apply-power-hints.sh $V
 bash $HERE/vendor/scripts/apply-freezer-profiles.sh $V
+bash $HERE/vendor/scripts/apply-wlan-log-level.sh $V
 bash $HERE/vendor/scripts/stamp-build-number.sh $V $BN
 python3 - <<'PY'
 import os, sys
 V = os.environ['V']
-for p in ('lib64/hw/fpsensor_fingerprint.default.so', 'etc/fpsensor_nav.ini', 'etc/init/hw/init.mt6761.usb.rc', 'etc/audio_policy_volumes.xml', 'etc/audio_param/SpeechVol_AudioParam.xml', 'etc/init/hw/init.project.rc', 'etc/task_profiles.json', 'build.prop'):
+for p in ('lib64/hw/fpsensor_fingerprint.default.so', 'etc/fpsensor_nav.ini', 'etc/init/hw/init.mt6761.usb.rc', 'etc/audio_policy_volumes.xml', 'etc/audio_param/SpeechVol_AudioParam.xml', 'etc/init/hw/init.project.rc', 'etc/task_profiles.json', 'etc/init/init.wlan_drv.rc', 'build.prop'):
     label = os.getxattr(os.path.join(V, p), 'security.selinux')
     print('LABEL', p, label)
     if not label.startswith(b'u:object_r:vendor_'):

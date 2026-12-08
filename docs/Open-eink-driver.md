@@ -34,12 +34,22 @@ the loader it works with.
   (`boot_ok`) makes the next boot use meink and writes `meink` to
   `/metadata/kompakt_eink`, with the reason in `/metadata/kompakt_eink_fallback`.
   Remove `/metadata/kompakt_eink` to return to the vendor's mode.
+- Power-off charging (`on charger`) also writes `boot_ok`: a charging start
+  never reaches boot completed. Before vendor 356 it turned the driver off.
 - There is no switch to meink while running.
 
 Check on a phone:
 
 ```sh
 adb logcat -b kernel -d | grep -E "kompakt-eink: (open|shadow|meink) mode|boot completed in"
+```
+
+Back to the vendor's mode after a fallback (as root):
+
+```sh
+adb shell cat /metadata/kompakt_eink_fallback
+adb shell rm /metadata/kompakt_eink
+adb reboot
 ```
 
 ## What differs from meink

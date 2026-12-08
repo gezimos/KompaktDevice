@@ -6,7 +6,7 @@ image is also released here on its own.
 
 ## 1.4 (unreleased)
 
-Boot 287, vendor 354 for Global and 354-usa for USA.
+Boot 289, vendor 356 for Global and 356-usa for USA.
 
 ### Memory
 
@@ -30,7 +30,15 @@ Boot 287, vendor 354 for Global and 354-usa for USA.
 
 ### E-ink
 
-- **Our e-ink driver draws the panel.** `kompakt_eink.ko` renders the frames
+- **Two things changing at once update together in the Fast modes.** A frame
+  with two separate changed areas took two panel passes, one after the other;
+  it now takes one. Two areas moving at once update about twice as often
+  (4.7 to 8.6 times a second at Fast speed 5). `kernel/patches/0061`,
+  vendor 356.
+- **No torn frames.** A moving object could show its top from one frame and
+  its bottom from the next, because a new frame was captured while the last
+  was still being copied. `kernel/patches/0062`, boot 289.
+- **Our e-ink driver runs the panel.** `kompakt_eink.ko` renders the frames
   in place of Mudita's `meink.ko`: the grey conversion and Mudita's dither,
   the waveform upload, the panel commands and meink's render state machine.
   meink stays loaded for its waveform table and as the fallback: a boot that
@@ -38,8 +46,13 @@ Boot 287, vendor 354 for Global and 354-usa for USA.
   reason in `/metadata/kompakt_eink_fallback`. It sends only the newest frame,
   and sends nothing when no newer one came. Vendor 333 on.
   `kernel/patches/0052`, `docs/Open-eink-driver.md`.
+- **Charging while switched off no longer turns our e-ink driver off.** A
+  start in power-off charging never reaches boot completed, so the next normal
+  start took it for a failed boot and went back to meink for good. Charging
+  mode now ends the boot as well. Phones already on meink: see
+  `docs/Open-eink-driver.md`. Vendor 356, `vendor/scripts/apply-open-eink.sh`.
 - **The sleep screen is painted by the driver**, from the picture in
-  `sleep_image`: dithered to black and white as Fast draws, or in 16 greys
+  `sleep_image`: dithered to black and white as Fast shows it, or in 16 greys
   (`sleep_image_mode`). A picture written while the phone sleeps is painted on
   the sleeping panel (`sleep_image_repaint`), and the power-down can wait
   1.5 s for the first one (`sleep_image_defer`). KompaktOS's always-on display

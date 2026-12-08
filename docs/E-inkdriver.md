@@ -148,6 +148,7 @@ reboot restores the defaults.
 | `partial_full_every` | 24 | after this many partial updates, send one full frame to clear residue |
 | `semi_partial` | 1 | when a full frame goes out, refresh only the band that changed (§7) |
 | `semi_window` | 1 | narrow the controller's window to that band too. Leave at 1 |
+| `one_window` | 1 | at 1 bpp (the Fast modes) send two changed areas as one window and one refresh (§7); `0` sends two rectangles |
 | `deghost_every` | 8 (the Kompakt app sets 1 at boot) | run meink's screen-off de-ghost flash on every Nth sleep; `1` = always |
 | `auto_busy_pct` | 25 | share of screen rows changed that counts as movement (§9) |
 | `auto_busy_frames` | 1 | moving frames in a row before Auto switches to fast |
@@ -185,14 +186,16 @@ shows, compares each new frame with it, and sends:
 - **the changed rectangles**, each with its own refresh, at most two per frame.
   A band with unchanged rows in the middle is split, so a seekbar's time label
   and playhead get one small rectangle each. A rectangle that fails to send is
-  retried with the next frame;
+  retried with the next frame. In the Fast modes (A2, 1 bpp) the two go out as
+  their bounding window with one refresh (`one_window`): A2 leaves unchanged
+  pixels alone, so the larger window costs upload time, not a second pass;
 - **the full frame**, when more than `partial_max_pct` changed, when the change
   needs more than two rectangles, and every `partial_full_every`th update.
 
 A full frame is also forced after a panel power-up, a bit depth change, a new
 waveform, an AOD transition, and for the first frame after boot: in each case
 the glass content is unknown, so a diff would be wrong. Each rectangle costs a
-full waveform pass, which is why the limit is two. The gain is less flashing and
+full waveform pass, which is why the limit is two, and why the Fast modes send one window. The gain is less flashing and
 less SPI traffic, not a faster pass.
 
 **Semi-partial.** The panel is bistable: an area the waveform does not drive

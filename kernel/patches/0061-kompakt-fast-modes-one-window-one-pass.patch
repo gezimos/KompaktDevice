@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 22:06:23 -0800
+Subject: [PATCH] kompakt: two changed areas in the Fast modes are one window
+ and one pass
+
+meink_hal sends each changed rectangle with its own refresh, and the
+controller takes no write during a pass, so a frame with two separate
+changed areas costs two passes. In the Fast modes (A2, 1 bpp) the
+waveform leaves unchanged pixels alone, so the two go out as their
+bounding window with one refresh: a larger upload, one pass fewer.
+Text and Quality keep two rectangles.
+
+one_window=0 (meink_hal parameter) is the old behaviour.
+
+Two squares sliding at the top and bottom of the screen, one_window 0 -> 1,
+same boot (boot 286, vendor 352):
+  Fast 5 steps  4.7 -> 8.6 updates/s, interval 212 -> 115 ms
+  Fast 2 steps  9.0 -> 14.6 updates/s, interval 112 -> 66 ms
+
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+index 384be9966..9ac340bc7 100644
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -177,6 +177,11 @@ static int semi_window = 1;
+ module_param(semi_window, int, 0644);
+ MODULE_PARM_DESC(semi_window, "re-send the 0x83 window before the narrowed refresh");
+ 
++/* Kompakt: A2 (1 bpp) leaves unchanged pixels alone, so two changed areas go out as one window. */
++static int one_window = 1;
++module_param(one_window, int, 0644);
++MODULE_PARM_DESC(one_window, "at 1 bpp, two changed areas in one window: one pass instead of two");
++
+ /*
+  * Auto mode: fast waveform while the screen moves, quality once it settles.
+  * Mode changes run from a workqueue: detection runs inside eink_write on
+@@ -1019,6 +1024,14 @@ static int eink_partial_image(struct EinkHal *hw, struct spi_device *spi,
+     nboxes = obn;
+     }
+ 
++    if (one_window && depth == 0x00 && nboxes == 2) {
++        boxes[0].c0 = min(boxes[0].c0, boxes[1].c0);
++        boxes[0].c1 = max(boxes[0].c1, boxes[1].c1);
++        boxes[0].y0 = min(boxes[0].y0, boxes[1].y0);
++        boxes[0].y1 = max(boxes[0].y1, boxes[1].y1);
++        nboxes = 1;
++    }
++
+     memcpy(pend_frame, px, pxlen);
+     pend_rb = rb;
+     pend_depth = depth;

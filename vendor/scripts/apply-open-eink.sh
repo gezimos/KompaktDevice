@@ -49,13 +49,19 @@ def rc_fn(s):
     ok = ('\n# Kompakt: the open e-ink driver: this boot completed, so the next one keeps its mode\n'
           'on property:sys.boot_completed=1\n'
           '    write /sys/module/kompakt_eink/parameters/boot_ok 1\n')
+    # Power-off charging never reaches boot completed; without this the next start fell back to meink.
+    chg = ('\n# Kompakt: the open e-ink driver: a charging start is not a failed boot\n'
+           'on charger\n'
+           '    write /sys/module/kompakt_eink/parameters/boot_ok 1\n')
     if mode == 'off':
-        return s.replace(ours, '').replace(ok, '\n')
+        return s.replace(ours, '').replace(ok, '\n').replace(chg, '\n')
     if ours not in s:
         assert s.count(meink) == 1, 'anchor: the meink.ko modprobe line'
         s = s.replace(meink, meink + ours)
     if ok not in s:
         s = s.rstrip('\n') + '\n' + ok
+    if chg not in s:
+        s = s.rstrip('\n') + '\n' + chg
     return s
 
 # boot_ok is written by vendor_init; the boot flag lives in /metadata and the kernel writes it.
@@ -103,7 +109,8 @@ if [ "$MODE" = off ]; then
   test -e "$V/lib/modules/kompakt_eink.ko" && { echo "off: module still in stage"; exit 1; }
 else
 grep -c "kompakt_eink.ko driver=" "$RC" | grep -qx 1 || { echo "rc: modprobe line"; exit 1; }
-grep -c "kompakt_eink/parameters/boot_ok" "$RC" | grep -qx 1 || { echo "rc: boot_ok"; exit 1; }
+grep -c "kompakt_eink/parameters/boot_ok" "$RC" | grep -qx 2 || { echo "rc: boot_ok (boot completed and charger)"; exit 1; }
+grep -A2 "^on charger" "$RC" | grep -q "kompakt_eink/parameters/boot_ok" || { echo "rc: boot_ok on charger"; exit 1; }
 grep -qx "ro.vendor.kompakt.eink=$MODE" "$PROP" || { echo "build.prop: mode"; exit 1; }
 fi
 echo "APPLY_OPEN_EINK_OK mode=$MODE"
