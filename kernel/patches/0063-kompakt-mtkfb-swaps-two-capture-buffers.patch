@@ -1,0 +1,170 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 00:35:35 -0800
+Subject: [PATCH] kompakt: mtkfb swaps two capture buffers instead of copying
+
+Each frame was captured into a new uncached buffer, copied out of it,
+and copied again by the flush thread. Two cached buffers are now made
+once; each frame is captured into one and the two are swapped.
+If they cannot be made, nothing changes.
+
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+index 9e28d3282..3789e05ac 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+@@ -197,6 +197,30 @@ DEFINE_SPINLOCK(capture_lock);
+ DEFINE_MUTEX(screen_buf_lock);
+ /* Kompakt: src_pbuf is never captured into while the flush thread reads it, or a frame tears. */
+ static DEFINE_MUTEX(kompakt_pbuf_lock);
++
++/* Kompakt: from the first capture, frames go into two cached buffers that are swapped, not copied. */
++static bool kompakt_cap_ring, kompakt_cap_tried;
++
++static void kompakt_cap_setup(unsigned int fbsize)
++{
++	void *va[2];
++	unsigned long *old = src_pbuf, *old_0 = src_pbuf_0;
++
++	kompakt_cap_tried = true;
++	if (primary_display_kompakt_cap_open(fbsize, va))
++		return;
++	mutex_lock(&kompakt_pbuf_lock);
++	mutex_lock(&screen_buf_lock);
++	memcpy(va[1], src_pbuf_0, fbsize);
++	src_pbuf = va[0];
++	src_pbuf_0 = va[1];
++	kompakt_cap_ring = true;
++	mutex_unlock(&screen_buf_lock);
++	mutex_unlock(&kompakt_pbuf_lock);
++	vfree(old);
++	vfree(old_0);
++	pr_info("kompakt-cap: capture buffers are swapped, not copied\n");
++}
+ static DECLARE_WAIT_QUEUE_HEAD(flush_waiter);
+ static DECLARE_WAIT_QUEUE_HEAD(capture_waiter);
+ 
+@@ -2649,7 +2673,10 @@ static int flushlcm_thread(void *data)
+             mutex_lock(&screen_buf_lock);
+             //pr_warn("%s@%d Do EINK Update %p:%p\n", __func__, __LINE__, src_pbuf, src_pbuf_0);
+ 			//IT8951_show_logo(&fbi);
+-			memcpy(src_pbuf_0, src_pbuf, fbsize);
++			if (kompakt_cap_ring)
++				swap(src_pbuf, src_pbuf_0);
++			else
++				memcpy(src_pbuf_0, src_pbuf, fbsize);
+ 			mutex_unlock(&kompakt_pbuf_lock);
+ #if defined(CONFIG_PANEL_EINK_TCON) || defined(CONFIG_PANEL_EINK_TCON_MODULE) || defined(CONFIG_EINK_MTKFB_SUPPORT)
+             if(eink_update_func) {
+@@ -2721,11 +2748,17 @@ static int capture_thread(void *data)
+ 
+ 		if(need_capture == 1)
+ 		{
++			if (!kompakt_cap_tried)
++				kompakt_cap_setup(fbsize);
+ 			mutex_lock(&kompakt_pbuf_lock);
+-			ret = primary_display_capture_framebuffer_ovl(
+-					(unsigned long)src_pbuf,
+-					fbsize,
+-					UFMT_BGRA8888);
++			if (kompakt_cap_ring)
++				ret = primary_display_kompakt_cap_frame(src_pbuf,
++						fbsize, UFMT_BGRA8888);
++			else
++				ret = primary_display_capture_framebuffer_ovl(
++						(unsigned long)src_pbuf,
++						fbsize,
++						UFMT_BGRA8888);
+ 			mutex_unlock(&kompakt_pbuf_lock);
+ 
+ 			//IT8951_show_logo(&fbi);
+@@ -2966,7 +2999,8 @@ static int mtkfb_remove(struct platform_device *pdev)
+ 
+ 	fbdev->state = MTKFB_DISABLED;
+ 	mtkfb_free_resources(fbdev, saved_state);
+-	vfree(src_pbuf);
++	if (!kompakt_cap_ring)
++		vfree(src_pbuf);
+ 
+ 	MSG_FUNC_LEAVE();
+ 	return 0;
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/primary_display.c b/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
+index 6b7243c30..22098d127 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
+@@ -8615,6 +8615,62 @@ int primary_display_capture_framebuffer_ovl(unsigned long pbuf,
+ 	return ret;
+ }
+ 
++/* Kompakt: two cached capture buffers, made once, that mtkfb swaps. */
++static struct ion_client *kcap_client;
++static struct ion_handle *kcap_handle[2];
++static unsigned long kcap_mva[2];
++static void *kcap_va[2];
++
++int primary_display_kompakt_cap_open(unsigned int buf_sz, void *va[2])
++{
++	int i;
++
++	kcap_client = disp_ion_create("kompakt_cap");
++	if (!kcap_client)
++		return -1;
++	for (i = 0; i < 2; i++) {
++		kcap_handle[i] = ion_alloc(kcap_client, buf_sz, 0,
++					   ION_HEAP_MULTIMEDIA_MASK, ION_FLAG_CACHED);
++		if (IS_ERR_OR_NULL(kcap_handle[i]) ||
++		    disp_ion_get_mva(kcap_client, kcap_handle[i], &kcap_mva[i],
++				     DISP_M4U_PORT_DISP_WDMA0) < 0)
++			goto fail;
++		kcap_va[i] = ion_map_kernel(kcap_client, kcap_handle[i]);
++		if (IS_ERR_OR_NULL(kcap_va[i]))
++			goto fail;
++		va[i] = kcap_va[i];
++	}
++	return 0;
++fail:
++	disp_ion_destroy(kcap_client);	/* frees both buffers */
++	kcap_client = NULL;
++	kcap_va[0] = kcap_va[1] = NULL;
++	return -1;
++}
++
++int primary_display_kompakt_cap_frame(void *va, unsigned int buf_sz,
++				      enum UNIFIED_COLOR_FMT ufmt)
++{
++	int i = va == kcap_va[1];
++
++	if (!va || va != kcap_va[i])
++		return -1;
++	disp_sw_mutex_lock(&(pgc->capture_lock));
++	if (primary_display_is_sleepd()) {
++		memset(va, 0, buf_sz);
++		goto out;
++	}
++	disp_ion_cache_flush(kcap_client, kcap_handle[i], ION_CACHE_INVALID_BY_RANGE);
++	if (primary_display_cmdq_enabled())
++		_screen_cap_by_cmdq(kcap_mva[i], ufmt, DISP_MODULE_OVL0);
++	else
++		_screen_cap_by_cpu(kcap_mva[i], ufmt, DISP_MODULE_OVL0);
++	disp_ion_cache_flush(kcap_client, kcap_handle[i], ION_CACHE_INVALID_BY_RANGE);
++out:
++	disp_sw_mutex_unlock(&(pgc->capture_lock));
++	return 0;
++}
++
+ int primary_display_capture_framebuffer(unsigned long pbuf)
+ {
+ 	unsigned int fb_layer_id = primary_display_get_option("FB_LAYER");
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/primary_display.h b/drivers/misc/mediatek/video/mt6765/videox/primary_display.h
+index ad1aab32f..ba2045232 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/primary_display.h
++++ b/drivers/misc/mediatek/video/mt6765/videox/primary_display.h
+@@ -412,6 +412,9 @@ int primary_display_capture_framebuffer(unsigned long pbuf);
+ int primary_display_capture_framebuffer_ovl(unsigned long pbuf,
+                         unsigned int buf_sz,
+                         unsigned int format);
++int primary_display_kompakt_cap_open(unsigned int buf_sz, void *va[2]);
++int primary_display_kompakt_cap_frame(void *va, unsigned int buf_sz,
++				      enum UNIFIED_COLOR_FMT ufmt);
+ int primary_display_is_video_mode(void);
+ int primary_is_sec(void);
+ int do_primary_display_switch_mode(int sess_mode, unsigned int session,
