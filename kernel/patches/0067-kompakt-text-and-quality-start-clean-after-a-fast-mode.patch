@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 16:00:00 +0100
+Subject: [PATCH] kompakt: Text and Quality start clean after a fast mode
+
+The open driver clears black and white when the mode goes from GL16 to a
+fast waveform, as meink did, but nothing the other way. GL16 never
+drives a pixel that stays white, and with gu16 it leaves every unchanged
+pixel alone, so what A2 left on a white background stayed for as long
+as Text or Quality was in force: going from a Fast + dither app to a
+Text app kept the dither app's ghost.
+
+The first frame after a switch from A2, DU2 or DU4 to GL16 or GC16 now
+goes out in GC16 with a deep refresh, then GL16 again. Deep, because
+a fast refresh drives only the pixels that changed, and the ghost sits
+on pixels that stay white. Not after a wake
+(skip_clear) and not across a suspend: a wake never flashes by itself.
+The flag clears only once a frame was sent.
+
+---
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -763,6 +763,7 @@ static struct {
+     int auto_mode;                      /* +0x130: which state frames go to */
+     int suspended;                      /* in energySaving */
+     int switch_clear;                   /* +0x240 */
++    int switch_hq;                      /* Kompakt: the next frame in GC16, after a fast mode */
+     int skip_clear;                     /* +0x244 */
+     int clear_black, clear_white;       /* +0x258, +0x25c */
+     int req_wf, req_refresh, req_timings;           /* +0x78, +0x7c, +0x80 */
+@@ -1051,8 +1052,24 @@ static void kr_event(int type, long arg)
+             kr.req_timings = kr.man_timings;
+             kr.req_wf = kr.man_wf;
+             kr.req_refresh = kr.man_refresh;
++            if (kr.switch_hq) {
++                kr.req_wf = 5;
++                kr.req_refresh = kEinkRefreshDeep;   /* fast skips unchanged pixels */
++            }
+         }
+         kr_request();
++        if (!kr.auto_mode && kr.switch_hq) {
++            ktime_t before = kd_newest_at;
++
++            kr_consume();               /* unlocks the session */
++            if (ktime_compare(kd_newest_at, before) != 0) {
++                kr.switch_hq = 0;
++                /* the pass the mode wanted, so no second one follows in GL16 */
++                WRITE_ONCE(kr.drawn_wf, kr.man_wf >= 1 && kr.man_wf <= 6 ? kd_wf_eff[kr.man_wf - 1] : 6);
++                pr_info("kompakt-eink: first frame after a fast mode in GC16 deep\n");
++            }
++            break;
++        }
+         kr_consume();                   /* unlocks the session */
+         break;
+     case EV_NOMORE:
+@@ -1100,7 +1117,16 @@ static void kr_event(int type, long arg)
+             kd_upload(kr_frame_for_upload(kr_newest()));
+             mutex_unlock(&kd.session);
+             kr.switch_clear = 0;
++        } else if (kr.manual && arg > 4 && kr.man_wf >= 2 && kr.man_wf <= 4) {
++            /*
++             * Kompakt: leaving a fast waveform for GL16/GC16. GL16 never drives white
++             * to white, so what A2 left on a white background would stay: the next
++             * frame goes out in GC16 over the whole screen, then GL16 again.
++             */
++            kr.switch_hq = 1;
+         }
++        if (arg != 0 && arg < 5)
++            kr.switch_hq = 0;
+         if (arg != 0)
+             kr.man_wf = arg;
+         break;
+@@ -1112,6 +1138,7 @@ static void kr_event(int type, long arg)
+         break;
+     case EV_SUSPEND:
+         kr.suspended = 1;
++        kr.switch_hq = 0;               /* a wake never flashes by itself */
+         break;
+     case EV_WAKE_CLEAR:
+         /*
+--
+2.43.0
+

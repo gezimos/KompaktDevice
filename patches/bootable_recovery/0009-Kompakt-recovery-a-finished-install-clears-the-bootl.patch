@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 10:00:00 +0100
+Subject: [PATCH 1/1] Kompakt: recovery: a finished install clears the bootloader's
+ dm-verity warning
+
+---
+diff --git a/install/install.cpp b/install/install.cpp
+--- a/install/install.cpp
++++ b/install/install.cpp
+@@ -681,6 +681,22 @@
+   ui->Print("\n");
+ 
+   return result;
++}
++
++// Kompakt: Mudita's LK keeps a dm-verity error in seccfg and stops every later boot at
++// "Press power button to continue" until it reads a non-zero word at misc+4096, MediaTek's
++// OTA result, which it then resets. Mudita's recovery writes it after an update; we do too.
++static void MarkOtaPassed() {
++  static constexpr size_t kOtaResultOffset = 4096;
++  static constexpr uint8_t kOtaPassed[4] = { 1, 0, 0, 0 };
++  std::string err;
++  std::string misc = get_misc_blk_device(&err);
++  if (misc.empty() ||
++      !write_misc_partition(kOtaPassed, sizeof(kOtaPassed), misc, kOtaResultOffset, &err)) {
++    LOG(WARNING) << "Failed to mark the update as passed for the bootloader: " << err;
++    return;
++  }
++  LOG(INFO) << "Marked the update as passed at " << misc << "+" << kOtaResultOffset;
+ }
+ 
+ InstallResult InstallPackage(Package* package, const std::string_view package_id,
+@@ -769,6 +785,10 @@
+     }
+   }
+ 
++  if (result == INSTALL_SUCCESS) {
++    MarkOtaPassed();
++  }
++
+   return result;
+ }
+ 
+-- 
+2.43.0
+

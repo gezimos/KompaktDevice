@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 10:30:00 +0100
+Subject: [PATCH] kompakt: the lock and wake clears run from boot
+
+The HAL takes any full-screen white or black 4bpp frame for meink's
+screen-off de-ghost flash and sends only every deghost_every-th one.
+The default was 8; the Kompakt app sets 1, but only after the first
+unlock. Until then the open driver's own clears were dropped: the lock's
+black and white before the sleep picture, and the wake's black and white
+before a Fast frame. After a restart, a wake to the PIN pad drew it in
+A2 over the sleep picture's greys, and the two stayed fused on screen.
+
+The default is now 1, the value the app always sets.
+
+---
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -140,8 +140,13 @@
+     return ret;
+ }
+ 
+-/* De-ghost flash (white, then black) on screen-off: run it every Nth sleep. */
+-static int deghost_every = 8;
++/*
++ * De-ghost flash (white, then black) on screen-off: run it every Nth sleep.
++ * Kompakt: 1 from boot. Any full white or black 4bpp frame counts, so with 8 the
++ * open driver's lock and wake clears were skipped until the Kompakt app set 1 at
++ * the first unlock: after a restart, the PIN pad was drawn over the sleep picture.
++ */
++static int deghost_every = 1;
+ module_param(deghost_every, int, 0644);
+ MODULE_PARM_DESC(deghost_every, "run the screen-off de-ghost flash every Nth sleep; 1 = always");
+ 
+-- 
+2.43.0
+

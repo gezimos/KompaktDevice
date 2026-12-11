@@ -1,0 +1,227 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 01:20:00 +0100
+Subject: [PATCH] kompakt: the e-ink mode settings read back what is in effect
+
+Reading gamma, contrast, brightness, dither_param or dither_type could
+return 0 while the mode had set them to something else:
+
+- The open driver's getters refused to answer while its session was
+  closed, which is every screen-off, and the loader printed its initial
+  0. The values are plain memory; the getters now always answer.
+- With a pattern dither (kompakt_wf_dither) the loader turns meink's own
+  dither type off and dithers itself, so dither_type read 0 while
+  dithering. It now reads the type asked for, which is the one in effect.
+- If a driver still cannot answer (meink is closed code), the node reads
+  the last value written to it, or fails with EAGAIN if none was. It
+  never prints a 0 it did not get.
+
+dither_colors goes through kompakt_set_dither like every other dither
+write, so dither_type reads it back too.
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index a90b606..1c3f457 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -1843,10 +1843,9 @@ static int cb_set_contrast(EinkHndl_t const eink, unsigned char v)
+     return ki_set(0, v);
+ }
+ 
++/* Kompakt: the getters read memory, so they answer with the session closed (screen off) too. */
+ static int cb_get_contrast(EinkHndl_t const eink, unsigned char *v)
+ {
+-    if (!km.open)
+-        return -1;
+     *v = ki.contrast;
+     return 0;
+ }
+@@ -1858,8 +1857,6 @@ static int cb_set_brightness(EinkHndl_t const eink, unsigned char v)
+ 
+ static int cb_get_brightness(EinkHndl_t const eink, unsigned char *v)
+ {
+-    if (!km.open)
+-        return -1;
+     *v = ki.brightness;
+     return 0;
+ }
+@@ -1871,16 +1868,12 @@ static int cb_set_gamma(EinkHndl_t const eink, enum EInkGammaCorrectionLevel v)
+ 
+ static int cb_get_gamma(EinkHndl_t const eink, enum EInkGammaCorrectionLevel *v)
+ {
+-    if (!km.open)
+-        return -1;
+     *v = ki.gamma;
+     return 0;
+ }
+ 
+ static int cb_get_dither_param(EinkHndl_t const eink, int *v)
+ {
+-    if (!km.open)
+-        return -1;
+     *v = kr.dither_param;
+     return 0;
+ }
+@@ -1895,8 +1888,6 @@ static int cb_set_dither_param(EinkHndl_t const eink, int v)
+ 
+ static int cb_get_dither_type(EinkHndl_t const eink, enum EInkDitheringType *v)
+ {
+-    if (!km.open)
+-        return -1;
+     *v = kr.dither_type;
+     return 0;
+ }
+diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
+index b0a2d04..5693f25 100644
+--- a/drivers/misc/mudita/eink_loader/loader.c
++++ b/drivers/misc/mudita/eink_loader/loader.c
+@@ -749,6 +749,18 @@ static void kompakt_mode_touch(void);
+ static atomic_t kompakt_hold = ATOMIC_INIT(0);
+ /* What the mode nodes were last asked for, applied or held. */
+ static unsigned int kompakt_req_gamma, kompakt_req_contrast, kompakt_req_brightness, kompakt_req_dparam;
++/* Which of them have been written; a read falls back to them when the driver cannot answer. */
++enum { KREQ_GAMMA, KREQ_CONTRAST, KREQ_BRIGHTNESS, KREQ_DPARAM };
++static unsigned long kompakt_req_written;
++
++static ssize_t kompakt_show_val(char *buf, int err, int v, int which, unsigned int req)
++{
++    if (!err)
++        return snprintf(buf, PAGE_SIZE, "%d\n", v);
++    if (test_bit(which, &kompakt_req_written))
++        return snprintf(buf, PAGE_SIZE, "%d\n", (int)req);
++    return -EAGAIN;
++}
+ static int kompakt_wake_bpp;            /* 0: nothing to apply at the wake */
+ static int kompakt_wake_dither = -1;    /* -1: nothing to apply at the wake */
+ static int kompakt_wake_dparam = -1;
+@@ -966,10 +978,8 @@ static ssize_t dither_type_show(struct device *dev,
+ 				 struct device_attribute *attr,
+ 				 char *buf)
+ {
+-    enum EInkDitheringType type = 0;
+-
+-    EinkGetDitheringType(g_einkData.einkDrv, &type);
+-	return snprintf(buf, PAGE_SIZE, "%d\n", type);
++    /* Kompakt: with a pattern dither meink's own type is off; the type asked for is the one in effect. */
++	return snprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(kompakt_dither_req));
+ }
+ 
+ static ssize_t dither_type_store(struct device *dev,
+@@ -996,9 +1006,9 @@ static ssize_t dither_parameter_show(struct device *dev,
+ 				 char *buf)
+ {
+     int value = 0;
++    int err = EinkGetDitheringParameter(g_einkData.einkDrv, &value);
+ 
+-    EinkGetDitheringParameter(g_einkData.einkDrv, &value);
+-	return snprintf(buf, PAGE_SIZE, "%d\n", value);
++    return kompakt_show_val(buf, err, value, KREQ_DPARAM, READ_ONCE(kompakt_req_dparam));
+ }
+ 
+ static ssize_t dither_parameter_store(struct device *dev,
+@@ -1012,6 +1022,7 @@ static ssize_t dither_parameter_store(struct device *dev,
+     if (value <= 255)
+     {
+         WRITE_ONCE(kompakt_req_dparam, value);
++        set_bit(KREQ_DPARAM, &kompakt_req_written);
+         if (kompakt_wait_wake("dither_param")) {
+             WRITE_ONCE(kompakt_wake_dparam, value);
+         } else {
+@@ -1027,10 +1038,12 @@ static ssize_t dither_colors_show(struct device *dev,
+ 				 struct device_attribute *attr,
+ 				 char *buf)
+ {
+-    unsigned int nColors = 0;
++    int nColors = 0;
++    int err = EinkGetDitheringParameter(g_einkData.einkDrv, &nColors);
+ 
+-    EinkGetDitheringParameter(g_einkData.einkDrv, &nColors);
+-	return snprintf(buf, PAGE_SIZE, "%d\n", nColors);
++    if (!READ_ONCE(kompakt_dither_req))
++        return snprintf(buf, PAGE_SIZE, "0\n");    /* 0 colours: no dithering */
++    return kompakt_show_val(buf, err, nColors, KREQ_DPARAM, READ_ONCE(kompakt_req_dparam));
+ }
+ 
+ static ssize_t dither_colors_store(struct device *dev,
+@@ -1050,12 +1063,15 @@ static ssize_t dither_colors_store(struct device *dev,
+     }
+     if (nColors == 0)
+     {
+-        EinkSetDitheringType(g_einkData.einkDrv, kEinkDitheringTypeNotSpecified);
++        kompakt_set_dither(kEinkDitheringTypeNotSpecified);
+     }
+     else if (nColors <= 255)
+     {
+-        EinkSetDitheringType(g_einkData.einkDrv, kEinkDitheringTypeFloydSteinbergOpt1);
++        /* Kompakt: through kompakt_set_dither like the other dither writes, so dither_type reads it back. */
++        kompakt_set_dither(kEinkDitheringTypeFloydSteinbergOpt1);
+         EinkSetDitheringParameter(g_einkData.einkDrv, nColors);
++        WRITE_ONCE(kompakt_req_dparam, nColors);
++        set_bit(KREQ_DPARAM, &kompakt_req_written);
+     }
+     return count;
+ }
+@@ -1064,10 +1080,10 @@ static ssize_t gamma_show(struct device *dev,
+ 				 struct device_attribute *attr,
+ 				 char *buf)
+ {
+-    unsigned int gamma = 0;
++    enum EInkGammaCorrectionLevel gamma = 0;
++    int err = EinkGetGammaCorrection(g_einkData.einkDrv, &gamma);
+ 
+-    EinkGetGammaCorrection(g_einkData.einkDrv, &gamma);
+-	return snprintf(buf, PAGE_SIZE, "%d\n", gamma);
++    return kompakt_show_val(buf, err, gamma, KREQ_GAMMA, READ_ONCE(kompakt_req_gamma));
+ }
+ 
+ static ssize_t gamma_store(struct device *dev,
+@@ -1079,6 +1095,7 @@ static ssize_t gamma_store(struct device *dev,
+         return -EINVAL;
+     EinkSetGammaCorrection(g_einkData.einkDrv, (enum EInkGammaCorrectionLevel)gamma);
+     WRITE_ONCE(kompakt_req_gamma, gamma);
++    set_bit(KREQ_GAMMA, &kompakt_req_written);
+     kompakt_mode_touch();
+     return count;
+ }
+@@ -1088,9 +1105,9 @@ static ssize_t contrast_show(struct device *dev,
+ 				 char *buf)
+ {
+     unsigned char contrast = 0;
++    int err = EinkGetContrast(g_einkData.einkDrv, &contrast);
+ 
+-    EinkGetContrast(g_einkData.einkDrv, &contrast);
+-	return snprintf(buf, PAGE_SIZE, "%u\n", contrast);
++    return kompakt_show_val(buf, err, contrast, KREQ_CONTRAST, READ_ONCE(kompakt_req_contrast));
+ }
+ 
+ static ssize_t contrast_store(struct device *dev,
+@@ -1105,6 +1122,7 @@ static ssize_t contrast_store(struct device *dev,
+         return -EINVAL;
+     EinkSetContrast(g_einkData.einkDrv, (unsigned char)contrast);
+     WRITE_ONCE(kompakt_req_contrast, contrast);
++    set_bit(KREQ_CONTRAST, &kompakt_req_written);
+     kompakt_mode_touch();
+     return count;
+ }
+@@ -1114,9 +1132,9 @@ static ssize_t brightness_show(struct device *dev,
+ 				 char *buf)
+ {
+     unsigned char brightness = 0;
++    int err = EinkGetBrightness(g_einkData.einkDrv, &brightness);
+ 
+-    EinkGetBrightness(g_einkData.einkDrv, &brightness);
+-	return snprintf(buf, PAGE_SIZE, "%u\n", brightness);
++    return kompakt_show_val(buf, err, brightness, KREQ_BRIGHTNESS, READ_ONCE(kompakt_req_brightness));
+ }
+ 
+ static ssize_t brightness_store(struct device *dev,
+@@ -1131,6 +1149,7 @@ static ssize_t brightness_store(struct device *dev,
+         return -EINVAL;
+     EinkSetBrightness(g_einkData.einkDrv, (unsigned char)brightness);
+     WRITE_ONCE(kompakt_req_brightness, brightness);
++    set_bit(KREQ_BRIGHTNESS, &kompakt_req_written);
+     kompakt_mode_touch();
+     return count;
+ }
+-- 
+2.39.0
+

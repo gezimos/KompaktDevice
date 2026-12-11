@@ -28,6 +28,17 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   KompaktOS converts them once at boot, so boot and system go together.
   `kernel/patches/0060`. Boot 287.
 
+### Recovery
+
+- **No more "Press power button to continue" at every start.** Mudita's
+  bootloader remembers a dm-verity error, usually left by MuditaOS on a broken
+  update, and from then on stops every start at that warning, KompaktOS
+  included, and powers off after 5 s if nobody presses the button. It forgets
+  the error only when the recovery leaves a mark that an update passed, which
+  Mudita's recovery does and ours did not. Ours now leaves it after every
+  successful install, so the next start clears the warning for good.
+  `patches/bootable_recovery/0009`, boot 290.
+
 ### E-ink
 
 - **Two things changing at once update together in the Fast modes.** A frame
@@ -38,6 +49,31 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
 - **No torn frames.** A moving object could show its top from one frame and
   its bottom from the next, because a new frame was captured while the last
   was still being copied. `kernel/patches/0062`, boot 289.
+- **The e-ink mode settings read back right.** Reading gamma, contrast,
+  brightness or the dither settings from `/sys/einkinfo` could give 0 while
+  the mode had set something else: with the screen off, and for the dither
+  type whenever our pattern dither was on. They now give the values in
+  effect. `kernel/patches/0063`, vendor 357.
+- **The PIN pad after a restart no longer shows over the sleep screen.** The
+  screen is cleared to black and white at every lock and wake, but before the
+  first unlock 7 of every 8 clears were dropped, so a wake to the PIN pad
+  showed it over the sleep picture and the two stayed mixed on the screen.
+  `kernel/patches/0064`, vendor 357.
+- **Text and Quality start clean after a Fast mode.** Going from a Fast or
+  Fast + dither app to a Text or Quality app left the first app's ghost on
+  the white background, and nothing in Text or Quality ever removed it: those
+  modes only change pixels whose grey changes. The first frame after such a
+  switch now gets one full flash, then the mode carries on as before. The
+  other direction already cleared. `kernel/patches/0067`, vendor 360.
+- **Faster scrolling in the Fast modes.** The next frame is prepared while
+  the panel is still showing the current one, so it goes out the moment the
+  panel is ready: about 12% more frames in the same scroll (29 to 32-33 in
+  a 4 second test at Fast speed 5). Text and Quality are limited by the
+  panel and stay the same. `kernel/patches/0066`, vendor 360.
+- **Less CPU while the screen changes.** Each new frame is handed over
+  instead of copied: the capture thread uses 85% less CPU and the whole
+  phone about a quarter less during a scroll, in every mode.
+  `kernel/patches/0065`, boot 291.
 - **Our e-ink driver runs the panel.** `kompakt_eink.ko` renders the frames
   in place of Mudita's `meink.ko`: the grey conversion and Mudita's dither,
   the waveform upload, the panel commands and meink's render state machine.
@@ -56,7 +92,7 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   (`sleep_image_mode`). A picture written while the phone sleeps is painted on
   the sleeping panel (`sleep_image_repaint`), and the power-down can wait
   1.5 s for the first one (`sleep_image_defer`). KompaktOS's always-on display
-  and Kompakt Sleep's screens are drawn this way. `kernel/patches/0052`.
+  and Kompakt Sleep's screens are shown this way. `kernel/patches/0052`.
 - **A reading app's page stays when the phone locks** (`sleep_image_keep`,
   set by the Kompakt app in E-reader mode), and a page written since is
   painted over it in 16 greys (`sleep_image_page`): KOReader's next page,
@@ -68,12 +104,12 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   `kernel/patches/0052`.
 - **A mode change shows.** A mode write paints nothing by itself, so 150 ms
   after the last one (400 ms after a wake) the frame goes through again when
-  it was drawn before the change. Switching from Text or Quality into a Fast
+  it was made before the change. Switching from Text or Quality into a Fast
   mode clears black, white, then the frame, so no greys stay; waking under a
   Fast mode clears the greys a sleep picture or a kept page left.
   `kernel/patches/0052`.
 - **meink gets the newest frame, not one held through a refresh.** With meink
-  drawing, a gate lets one frame through at a time and reopens when only
+  painting, a gate lets one frame through at a time and reopens when only
   meink's own time with a frame is left in the pass. Proton Mail scroll in
   Fast: frame age 196 to 124 ms, outdated frames 63 % to 0 %. By Jackson Goode.
   `kernel/patches/0051`.
