@@ -72,6 +72,7 @@ and comes from the vendor partition.
 | `0061-kompakt-fast-modes-one-window-one-pass.patch` | in the Fast modes (A2, 1 bpp) a frame with two separate changed areas goes out as their bounding window with one refresh instead of two rectangles with a pass each: A2 leaves unchanged pixels alone. `one_window=0` (meink_hal) is the old behaviour. Modules only |
 | `0062-kompakt-no-capture-while-the-flush-thread-copies.patch` | mtkfb's capture thread could write `src_pbuf` while the flush thread was still comparing and copying it, so the panel drew torn frames (the top of a moving object behind its bottom). A mutex keeps the two apart. Kernel image (boot) |
 | `0063-kompakt-mtkfb-swaps-two-capture-buffers.patch` | mtkfb captures each frame into one of two cached buffers made once and swaps them, instead of allocating a buffer and copying the frame twice. Kernel image (boot) |
+| `0064-kompakt-open-driver-packs-the-next-frame-before-the-pass-ends.patch` | the open driver copied, dithered and packed the next frame only after the pass ended, so the panel sat idle about 30 ms per update. It now does that 20 ms before the pass is due to end, with the newest frame, and only the upload follows the pass. `prep_early=0` (kompakt_eink) is the old behaviour. Modules only |
 
 Applying every patch above in order, after the stub, reproduces the shipping kernel tree exactly.
 

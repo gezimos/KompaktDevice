@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 16:40:34 -0800
+Subject: [PATCH] kompakt: the open driver packs the next frame before the pass
+ ends
+
+kr_consume waited for the pass to end, then copied, dithered and packed
+the newest frame before uploading it, so the panel sat idle for about
+30 ms after every pass. It now does that work prep_lead_ms (20) before
+the pass is due to end, timed from the frame count of the uploaded
+waveform (prep_frame_us, 15.2 ms a frame), and takes the newest frame
+then, so frames are no older than before. Only the upload follows the
+pass.
+
+prep_early=0 (kompakt_eink parameter) is the old behaviour.
+
+Before, sliding squares in Fast (open driver, boot 289), refresh to
+refresh: 5 steps 119.7 ms, 4 steps 111.1 ms, 3 steps 95.7 ms.
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index a90b606fe..552e8522e 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -395,6 +395,7 @@ static struct {
+     int temp_raw;
+     int temp_corr;
+     int failed;                         /* the panel stopped answering */
++    unsigned int n;                     /* Kompakt: frames in the uploaded waveform */
+ } kd;
+ 
+ static const u8 kd_wf_nibble[9] = { 0x00, 0x00, 0x10, 0x20, 0x00, 0x40, 0x30, 0x00, 0x00 };
+@@ -490,6 +491,7 @@ static int kd_set_waveform(int type)
+     mutex_lock(&kd_lut_mutex);
+     rec = meink_lut + off;
+     n = rec[0];
++    kd.n = n;
+     kd.tx[0] = 0x21;
+     memcpy(kd.tx + 1, rec, n * 64 + 0x41);
+     ret = kd_write(kd.tx, n * 64 + 0x42);
+@@ -884,7 +886,16 @@ static void kr_preprocess(const u8 *frame)
+         kd_dither(frame, kr.dithered, (s16)kr.dither_param);
+ }
+ 
+-/* Upload a grey frame in the current waveform and refresh; no wait after. */
++/* Kompakt: pack the next frame prep_lead_ms before the pass is due to end, so only its upload follows the pass. */
++static unsigned int prep_early = 1, prep_lead_ms = 20, prep_frame_us = 15200;
++module_param(prep_early, uint, 0644);
++module_param(prep_lead_ms, uint, 0644);
++module_param(prep_frame_us, uint, 0644);
++static u8 *kd_staged;
++static int kd_staged_bpp;
++static ktime_t kd_pass_end;
++
++/* Upload a grey frame in the current waveform and refresh; no wait after. A NULL frame sends kd_staged. */
+ static int kd_upload(const u8 *frame)
+ {
+     unsigned int n = kd_payload(kd.bpp);
+@@ -895,14 +906,19 @@ static int kd_upload(const u8 *frame)
+     if (ret == 0) {
+         kd.tx[0] = 0x10;
+         kd.tx[1] = kd.bpp == 1 ? 0 : kd.bpp == 2 ? 1 : 3;
+-        mutex_lock(&ki_mutex);
+-        kd_pack(frame, kd.tx + 2, kd.bpp, (const u8 (*)[256])ki.t, ki.bypass4);
+-        mutex_unlock(&ki_mutex);
++        if (frame) {
++            mutex_lock(&ki_mutex);
++            kd_pack(frame, kd.tx + 2, kd.bpp, (const u8 (*)[256])ki.t, ki.bypass4);
++            mutex_unlock(&ki_mutex);
++        } else {
++            memcpy(kd.tx + 2, kd_staged, n);
++        }
+         ret = kd_write(kd.tx, n + 2);
+     }
+     mutex_unlock(&kd.api);
+     mutex_lock(&kd.api);
+     ret |= kd_refresh();
++    kd_pass_end = ktime_add_us(ktime_get(), (s64)prep_frame_us * (kd.n + 1));
+     mutex_unlock(&kd.api);
+     WRITE_ONCE(kr.drawn_wf, kd.wf);
+     WRITE_ONCE(kr.drawn_bpp, kd.bpp);
+@@ -995,7 +1011,31 @@ static void kr_consume(void)
+ {
+     unsigned long flags;
+     int fresh;
+-
++    s64 us = ktime_us_delta(kd_pass_end, ktime_get()) - (s64)prep_lead_ms * 1000;
++
++    if (READ_ONCE(prep_early) && us < 1000000) {
++        if (us > 0)
++            usleep_range(us, us + 500);
++        spin_lock_irqsave(&kr.buf_lock, flags);
++        fresh = kr.fresh;
++        spin_unlock_irqrestore(&kr.buf_lock, flags);
++        if (fresh) {
++            const u8 *f;
++
++            memcpy(kd_prev, kr.buf[kr.r], KD_PIXELS);
++            kd_prev_ok = true;
++            f = kr_frame_for_upload(kr_newest());
++            mutex_lock(&ki_mutex);
++            kd_pack(f, kd_staged, kd.bpp, (const u8 (*)[256])ki.t, ki.bypass4);
++            mutex_unlock(&ki_mutex);
++            kd_staged_bpp = kd.bpp;
++            eink_waitForReady(kd.hal);
++            kd_upload(kd_staged_bpp == kd.bpp ? NULL : f);
++            kd_newest_at = ktime_get();
++            mutex_unlock(&kd.session);
++            return;
++        }
++    }
+     eink_waitForReady(kd.hal);
+     spin_lock_irqsave(&kr.buf_lock, flags);
+     fresh = kr.fresh;
+@@ -1518,7 +1558,8 @@ static int kd_start(void *spi)
+         kr.buf[i] = vzalloc(KD_PIXELS);
+     kr.dithered = vzalloc(KD_PIXELS);
+     kd_prev = vzalloc(KD_PIXELS);
+-    if (!kd.tx || !kd.cmd || !kr.buf[0] || !kr.buf[1] || !kr.buf[2] || !kr.dithered || !kd_prev)
++    kd_staged = vzalloc(KD_TX_BYTES);
++    if (!kd_staged || !kd.tx || !kd.cmd || !kr.buf[0] || !kr.buf[1] || !kr.buf[2] || !kr.dithered || !kd_prev)
+         return -ENOMEM;
+     kr.w = 0;
+     kr.n = 1;
