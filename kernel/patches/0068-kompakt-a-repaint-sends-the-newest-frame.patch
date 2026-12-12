@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 02:27:32 -0800
+Subject: [PATCH] kompakt: a repaint sends the newest frame, not the one before
+
+Since the capture buffers are swapped, src_pbuf holds the frame before
+the one on the glass until the next capture lands in it. A flush with no
+new capture (kompakt_request_repaint after a mode write, a wake that drew
+nothing, the end of a hold, or the latch reopening for a frame it held)
+still found the two different and swapped them again, so the panel drew
+the frame before the newest and kept it until the screen next changed.
+
+The capture thread now marks each capture, and the flush thread compares
+and swaps only when there is one. A repaint without one sends src_pbuf_0
+again, as the copy did. Without the two buffers nothing changes.
+
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+index 3789e05ac..7cfdeb3fa 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+@@ -200,6 +200,8 @@ static DEFINE_MUTEX(kompakt_pbuf_lock);
+ 
+ /* Kompakt: from the first capture, frames go into two cached buffers that are swapped, not copied. */
+ static bool kompakt_cap_ring, kompakt_cap_tried;
++/* Kompakt: a capture landed in src_pbuf since the last flush. Until then it holds the frame before. */
++static bool kompakt_cap_new;
+ 
+ static void kompakt_cap_setup(unsigned int fbsize)
+ {
+@@ -2638,6 +2640,7 @@ static int flushlcm_thread(void *data)
+ {
+     struct fb_info fbi;
+ 	unsigned long flags;
++	bool fresh;
+     unsigned int pixel_bpp = primary_display_get_bpp() / 8;
+     unsigned int fbsize = DISP_GetScreenHeight() * DISP_GetScreenWidth() * pixel_bpp;
+ 
+@@ -2667,16 +2670,18 @@ static int flushlcm_thread(void *data)
+ 				memcmp(src_pbuf, src_pbuf_0, fbsize) != 0);
+ 
+ 		mutex_lock(&kompakt_pbuf_lock);
+-		if(memcmp(src_pbuf, src_pbuf_0, fbsize) != 0 || kompakt_repaint_req)
++		fresh = !kompakt_cap_ring || kompakt_cap_new;
++		kompakt_cap_new = false;
++		if((fresh && memcmp(src_pbuf, src_pbuf_0, fbsize) != 0) || kompakt_repaint_req)
+ 		{
+ 			kompakt_repaint_req = false;
+             mutex_lock(&screen_buf_lock);
+             //pr_warn("%s@%d Do EINK Update %p:%p\n", __func__, __LINE__, src_pbuf, src_pbuf_0);
+ 			//IT8951_show_logo(&fbi);
+-			if (kompakt_cap_ring)
+-				swap(src_pbuf, src_pbuf_0);
+-			else
++			if (!kompakt_cap_ring)
+ 				memcpy(src_pbuf_0, src_pbuf, fbsize);
++			else if (fresh)
++				swap(src_pbuf, src_pbuf_0);
+ 			mutex_unlock(&kompakt_pbuf_lock);
+ #if defined(CONFIG_PANEL_EINK_TCON) || defined(CONFIG_PANEL_EINK_TCON_MODULE) || defined(CONFIG_EINK_MTKFB_SUPPORT)
+             if(eink_update_func) {
+@@ -2759,6 +2764,7 @@ static int capture_thread(void *data)
+ 						(unsigned long)src_pbuf,
+ 						fbsize,
+ 						UFMT_BGRA8888);
++			kompakt_cap_new = true;
+ 			mutex_unlock(&kompakt_pbuf_lock);
+ 
+ 			//IT8951_show_logo(&fbi);
