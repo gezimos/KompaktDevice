@@ -39,6 +39,16 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   successful install, so the next start clears the warning for good.
   `patches/bootable_recovery/0009`, boot 290.
 
+### Update package
+
+- **The package brings Mudita's 2.0.0 firmware for its slot.** MuditaOS keeps
+  the bootloader (lk), the TEE, the power firmware (scp, sspm, spmfw) and two
+  vbmeta images per slot, and rewrites them with every update. Our package did
+  not, so an install ran on whatever the target slot last held: on a phone that
+  shipped with MuditaOS 2.0.0, the factory's. The package now writes the
+  region's 2.0.0 images, unmodified, as it already did with the modem.
+  `tools/make-full-ota.sh`.
+
 ### E-ink
 
 - **Two things changing at once update together in the Fast modes.** A frame

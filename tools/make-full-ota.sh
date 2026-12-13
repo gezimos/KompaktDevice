@@ -3,17 +3,21 @@
 # hand, for adb sideload from our LineageOS recovery.
 #
 #   tools/make-full-ota.sh <lineage-tree> <signing key, no extension> <out.zip> \
-#       boot.img dtbo.img vbmeta.img system.img vendor.img product.img [md1img.img]
+#       boot.img dtbo.img vbmeta.img system.img vendor.img product.img [md1img.img [firmware dir]]
 #
 # Needs m otatools. The key is the release key our recovery trusts.
 # md1img is the modem firmware, one per A/B slot. MuditaOS updates write their
 # region's modem with every install; without it an install runs on whatever
 # modem the target slot last held (Global phones kept the old P6 in one slot).
 # Pass the md1img of the MuditaOS release the vendor comes from, unmodified.
+# The firmware dir holds the region's lk, tee, scp, sspm, spmfw, vbmeta_system
+# and vbmeta_vendor images from a MuditaOS update, unmodified. They are per slot
+# too, and MuditaOS updates write them with every install; without them an
+# install depends on whatever firmware the target slot last held.
 set -euo pipefail
 L=${1:?lineage tree}; KEY=${2:?key}; OUT=${3:?out.zip}
 BOOT=${4:?boot}; DTBO=${5:?dtbo}; VBMETA=${6:?vbmeta}; SYSTEM=${7:?system}; VENDOR=${8:?vendor}
-PRODUCT=${9:?product}; MODEM=${10:-}
+PRODUCT=${9:?product}; MODEM=${10:-}; FW=${11:-}
 H=$L/out/host/linux-x86
 W=$(mktemp -d); T=$W/tf
 trap 'rm -rf "$W"' EXIT
@@ -29,6 +33,13 @@ printf '%s\n' boot dtbo product system vbmeta vendor > $T/META/ab_partitions.txt
 if [ -n "$MODEM" ]; then
   cp "$MODEM" $T/IMAGES/md1img.img
   echo md1img >> $T/META/ab_partitions.txt
+fi
+if [ -n "$FW" ]; then
+  for p in lk tee scp sspm spmfw vbmeta_system vbmeta_vendor; do
+    test -s "$FW/$p.img" || { echo "no $p.img in $FW" >&2; exit 1; }
+    cp "$FW/$p.img" $T/IMAGES/$p.img
+    echo $p >> $T/META/ab_partitions.txt
+  done
 fi
 
 # Mudita's super layout: one group, plain virtual A/B. No compression: with an

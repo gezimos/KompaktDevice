@@ -96,7 +96,8 @@ downgrade.
 
 ```sh
 tools/make-full-ota.sh <lineage tree> vendor/lineage-priv/keys/releasekey out.zip \
-    boot.img dtbo.img vbmeta.img system.img vendor.img product.img md1img.img
+    boot.img dtbo.img vbmeta.img system.img vendor.img product.img md1img.img \
+    firmware-dir
 ```
 
 `md1img` is the modem firmware, which the phone keeps per A/B slot. Pass the
@@ -106,6 +107,14 @@ with every install; a package without it runs on whatever the target slot held,
 and Global MuditaOS shipped P6 until 1.4.0, so a Global phone could get the old
 modem and lose calls. The argument is optional only so older packages can be
 rebuilt.
+
+`firmware-dir` holds the region's `lk`, `tee`, `scp`, `sspm`, `spmfw`,
+`vbmeta_system` and `vbmeta_vendor` images from MuditaOS 2.0.0, unmodified.
+They are per slot too, and MuditaOS updates write them with every install; a
+package without them runs on whatever firmware the target slot held, which on
+a phone that shipped with 2.0.0 is the factory's. `preloader` is left out:
+2.0.0's differs from 1.6.1's only in its stamp and signature, and a bad
+preloader write is the one that needs BROM to recover. Optional, like `md1img`.
 
 The GSI build makes no target-files, so the script assembles one from the
 system image's `build.prop`, with the device set to `Kompakt` (the recovery
