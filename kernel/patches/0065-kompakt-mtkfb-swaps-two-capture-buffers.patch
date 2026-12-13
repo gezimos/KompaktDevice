@@ -8,17 +8,23 @@ and copied again by the flush thread. Two cached buffers are now made
 once; each frame is captured into one and the two are swapped.
 If they cannot be made, nothing changes.
 
+Until the next capture lands in it, src_pbuf holds the frame before the
+one sent. The flush thread compares and swaps only after a capture, so
+a repaint without one sends src_pbuf_0 again, as the copy did.
+
 diff --git a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
-index 9e28d3282..3789e05ac 100644
+index 9e28d3282..7cfdeb3fa 100644
 --- a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
 +++ b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
-@@ -197,6 +197,30 @@ DEFINE_SPINLOCK(capture_lock);
+@@ -197,6 +197,32 @@ DEFINE_SPINLOCK(capture_lock);
  DEFINE_MUTEX(screen_buf_lock);
  /* Kompakt: src_pbuf is never captured into while the flush thread reads it, or a frame tears. */
  static DEFINE_MUTEX(kompakt_pbuf_lock);
 +
 +/* Kompakt: from the first capture, frames go into two cached buffers that are swapped, not copied. */
 +static bool kompakt_cap_ring, kompakt_cap_tried;
++/* Kompakt: a capture landed in src_pbuf since the last flush. Until then it holds the frame before. */
++static bool kompakt_cap_new;
 +
 +static void kompakt_cap_setup(unsigned int fbsize)
 +{
@@ -43,19 +49,36 @@ index 9e28d3282..3789e05ac 100644
  static DECLARE_WAIT_QUEUE_HEAD(flush_waiter);
  static DECLARE_WAIT_QUEUE_HEAD(capture_waiter);
  
-@@ -2649,7 +2673,10 @@ static int flushlcm_thread(void *data)
+@@ -2614,6 +2640,7 @@ static int flushlcm_thread(void *data)
+ {
+     struct fb_info fbi;
+ 	unsigned long flags;
++	bool fresh;
+     unsigned int pixel_bpp = primary_display_get_bpp() / 8;
+     unsigned int fbsize = DISP_GetScreenHeight() * DISP_GetScreenWidth() * pixel_bpp;
+ 
+@@ -2643,13 +2670,18 @@ static int flushlcm_thread(void *data)
+ 				memcmp(src_pbuf, src_pbuf_0, fbsize) != 0);
+ 
+ 		mutex_lock(&kompakt_pbuf_lock);
+-		if(memcmp(src_pbuf, src_pbuf_0, fbsize) != 0 || kompakt_repaint_req)
++		fresh = !kompakt_cap_ring || kompakt_cap_new;
++		kompakt_cap_new = false;
++		if((fresh && memcmp(src_pbuf, src_pbuf_0, fbsize) != 0) || kompakt_repaint_req)
+ 		{
+ 			kompakt_repaint_req = false;
              mutex_lock(&screen_buf_lock);
              //pr_warn("%s@%d Do EINK Update %p:%p\n", __func__, __LINE__, src_pbuf, src_pbuf_0);
  			//IT8951_show_logo(&fbi);
 -			memcpy(src_pbuf_0, src_pbuf, fbsize);
-+			if (kompakt_cap_ring)
-+				swap(src_pbuf, src_pbuf_0);
-+			else
++			if (!kompakt_cap_ring)
 +				memcpy(src_pbuf_0, src_pbuf, fbsize);
++			else if (fresh)
++				swap(src_pbuf, src_pbuf_0);
  			mutex_unlock(&kompakt_pbuf_lock);
  #if defined(CONFIG_PANEL_EINK_TCON) || defined(CONFIG_PANEL_EINK_TCON_MODULE) || defined(CONFIG_EINK_MTKFB_SUPPORT)
              if(eink_update_func) {
-@@ -2721,11 +2748,17 @@ static int capture_thread(void *data)
+@@ -2721,11 +2753,18 @@ static int capture_thread(void *data)
  
  		if(need_capture == 1)
  		{
@@ -74,10 +97,11 @@ index 9e28d3282..3789e05ac 100644
 +						(unsigned long)src_pbuf,
 +						fbsize,
 +						UFMT_BGRA8888);
++			kompakt_cap_new = true;
  			mutex_unlock(&kompakt_pbuf_lock);
  
  			//IT8951_show_logo(&fbi);
-@@ -2966,7 +2999,8 @@ static int mtkfb_remove(struct platform_device *pdev)
+@@ -2966,7 +3005,8 @@ static int mtkfb_remove(struct platform_device *pdev)
  
  	fbdev->state = MTKFB_DISABLED;
  	mtkfb_free_resources(fbdev, saved_state);
