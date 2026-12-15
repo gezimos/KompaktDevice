@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:30:00 +0100
+Subject: [PATCH] kompakt: the e-ink driver falls back after two unfinished boots
+
+One open or shadow boot that did not reach boot completed (Power held
+through a long first start, a battery cut, a crash anywhere) switched
+the phone to meink for good, and so did a start that failed inside a
+boot which had already handed the panel to meink and worked. Now
+/metadata/kompakt_eink_boot counts the unfinished boots in a row, and
+the mode turns to meink at two. A failure inside a boot runs meink for
+that boot only; the reason still goes to /metadata/kompakt_eink_fallback,
+marked "this boot only". A boot that completes in meink after such a
+failure ends the count too.
+
+---
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -281,16 +281,18 @@
+ /* --------------------------------------------------------- the boot flag */
+ 
+ /*
+- * /metadata/kompakt_eink holds the mode; kompakt_eink_boot is 1 from the
+- * start of a shadow or open boot until init writes boot_ok at boot completed.
++ * /metadata/kompakt_eink holds the mode; kompakt_eink_boot counts the shadow
++ * or open boots in a row that did not reach boot completed (init writes
++ * boot_ok there). The mode turns to meink at KD_UNFINISHED_MAX of them.
+  * Files are touched from a work item, in the kernel's own context.
+  */
+ #define CFG_MODE        "/metadata/kompakt_eink"
+ #define CFG_BOOT        "/metadata/kompakt_eink_boot"
+ #define CFG_WHY         "/metadata/kompakt_eink_fallback"
++#define KD_UNFINISHED_MAX 2
+ 
+ static struct work_struct cfg_work;
+-static int cfg_op;                      /* 0 read at load, 1 mark the boot, 2 boot ok, 3 fall back */
++static int cfg_op;                      /* 0 read at load, 1 mark the boot, 2 boot ok, 3 fall back, 4 note why */
+ static char cfg_mode[16];
+ static int cfg_unfinished;
+ static char cfg_why[96];
+@@ -332,10 +334,13 @@
+     case 0:
+         if (cfg_read(CFG_MODE, cfg_mode, sizeof(cfg_mode)) <= 0)
+             cfg_mode[0] = '\0';
+-        cfg_unfinished = cfg_read(CFG_BOOT, b, sizeof(b)) > 0 && b[0] == '1';
++        cfg_unfinished = 0;
++        if (cfg_read(CFG_BOOT, b, sizeof(b)) > 0 && b[0] >= '1' && b[0] <= '9')
++            cfg_unfinished = b[0] - '0';
+         break;
+     case 1:
+-        err = cfg_write(CFG_BOOT, "1\n");
++        snprintf(b, sizeof(b), "%d\n", cfg_unfinished + 1);
++        err = cfg_write(CFG_BOOT, b);
+         break;
+     case 2:
+         err = cfg_write(CFG_BOOT, "0\n");
+@@ -347,6 +352,9 @@
+         if (!err)
+             err = cfg_write(CFG_BOOT, "0\n");
+         break;
++    case 4:
++        err = cfg_write(CFG_WHY, cfg_why);
++        break;
+     }
+     if (err)
+         pr_err("kompakt-eink: %s: error %d\n", cfg_op == 0 ? "read" : "write", err);
+@@ -361,8 +369,10 @@
+ 
+ static int boot_ok_set(const char *val, const struct kernel_param *kp)
+ {
+-    if (kd_mode != KD_MEINK) {
++    /* meink after a failure inside this boot still ends the unfinished count */
++    if (kd_mode != KD_MEINK || cfg_unfinished) {
+         cfg_run(2);
++        cfg_unfinished = 0;
+         pr_info("kompakt-eink: boot completed in %s mode\n", kd_mode_name[kd_mode]);
+     }
+     return 0;
+@@ -379,6 +389,14 @@
+     cfg_run(3);
+ }
+ 
++/* A failure inside this boot, which runs meink now: note why, keep the mode for the next boot. */
++static void kd_meink_this_boot(const char *why)
++{
++    pr_err("kompakt-eink: meink for this boot: %s\n", why);
++    snprintf(cfg_why, sizeof(cfg_why), "this boot only: %s\n", why);
++    cfg_run(4);
++}
++
+ /* -------------------------------------------------------------- display */
+ 
+ /* meink's Ed043wc5 object: the panel's state as the IC holds it. */
+@@ -1646,7 +1664,7 @@
+     kd_stop();
+     WRITE_ONCE(kd_owns, 0);
+     eink_registerCallbackTable(meink_cb);
+-    kd_fall_back("the open driver did not start");
++    kd_meink_this_boot("the open driver did not start");
+     return meink_cb->init(eink, spi);
+ }
+ 
+@@ -2485,14 +2503,16 @@
+     mode = kd_pick(cfg_mode[0] ? cfg_mode : driver);
+     if (mode < 0)
+         mode = KD_MEINK;
+-    if (mode != KD_MEINK && cfg_unfinished) {
+-        kd_fall_back("the last boot in this mode did not complete");
++    if (mode != KD_MEINK && cfg_unfinished >= KD_UNFINISHED_MAX) {
++        kd_fall_back("the last 2 boots in this mode did not complete");
+         mode = KD_MEINK;
++    } else if (mode != KD_MEINK && cfg_unfinished) {
++        pr_warn("kompakt-eink: the last boot in this mode did not complete, trying it again\n");
+     }
+     if (mode != KD_MEINK) {
+         why = meink_attach();
+         if (why) {
+-            kd_fall_back(why);
++            kd_meink_this_boot(why);
+             mode = KD_MEINK;
+         }
+     }
+@@ -2510,7 +2530,7 @@
+         }
+     }
+     if (mode == KD_SHADOW && shadow_start()) {
+-        kd_fall_back("shadow mode could not start");
++        kd_meink_this_boot("shadow mode could not start");
+         mode = KD_MEINK;
+     }
+     kd_mode = mode;
+-- 
+2.43.0
+

@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 18:30:00 +0100
+Subject: [PATCH] kompakt: the fingerprint driver frees its IRQ once
+
+The fpsensor driver frees IRQ 140 on FPSENSOR_IOC_EXIT and again on
+FPSENSOR_IOC_REMOVE, and keeps the number after the first free. A HAL
+restart sends both, so the kernel warned "Trying to free already-free
+IRQ 140" with a stack trace on every restart, again and again on a
+phone whose sensor HAL keeps restarting. The number is now cleared
+once freed (0 is already the driver's "no IRQ" at probe), and enable
+does not touch an IRQ that is gone. FPSENSOR_IOC_INIT reads it again
+from the device tree.
+
+---
+diff --git a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+index 2f349a8..3fd63f2 100644
+--- a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
++++ b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+@@ -255,7 +255,8 @@
+     FUNC_ENTRY();
+     setRcvIRQ(0);
+     /* Request that the interrupt should be wakeable */
+-    if (fpsensor_dev->irq_enabled == 0) {
++    /* Kompakt: no IRQ to enable once EXIT or REMOVE has freed it. */
++    if (fpsensor_dev->irq_enabled == 0 && fpsensor_dev->irq) {
+         enable_irq(fpsensor_dev->irq);
+         fpsensor_dev->irq_enabled = 1;
+     }
+@@ -355,6 +356,8 @@
+         fpsensor_disable_irq(fpsensor_dev);
+         if (fpsensor_dev->irq) {
+             free_irq(fpsensor_dev->irq, fpsensor_dev);
++            /* Kompakt: forget it, so a second EXIT or REMOVE does not free it again. */
++            fpsensor_dev->irq = 0;
+             fpsensor_dev->irq_enabled = 0;
+         }
+         fpsensor_dev->device_available = 0;
+@@ -411,6 +414,8 @@
+         fpsensor_disable_irq(fpsensor_dev);
+         if (fpsensor_dev->irq) {
+             free_irq(fpsensor_dev->irq, fpsensor_dev);
++            /* Kompakt: forget it, so a second EXIT or REMOVE does not free it again. */
++            fpsensor_dev->irq = 0;
+             fpsensor_dev->irq_enabled = 0;
+         }
+ 		if(gpio_is_valid(fpsensor_dev->irq_gpio))
+-- 
+2.43.0
+

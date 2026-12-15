@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:00:00 +0100
+Subject: [PATCH] kompakt: the touch driver logs every point only when asked
+
+The FT5446U driver printed a "[xyy]" line for every point of every
+touch report, moves included and all labelled DOWN: about two lines a
+second while the screen is in use, the largest source in the kernel
+log. The driver's own fts_log_level switch gates its other touch lines
+(1, the default: finger down and up; 2: every point), but this one
+ignored it. It now prints at level 2, with the [B] lines that carry
+the same id, position and pressure. Writing 2 to the touch device's
+fts_log_level brings every point back without a rebuild.
+
+---
+diff --git a/drivers/input/touchscreen/FT5446U/focaltech_core.c b/drivers/input/touchscreen/FT5446U/focaltech_core.c
+--- a/drivers/input/touchscreen/FT5446U/focaltech_core.c
++++ b/drivers/input/touchscreen/FT5446U/focaltech_core.c
+@@ -828,10 +828,13 @@
+             if (events[i].area <= 0) events[i].area = 0x09;
+ 
+             event_num++;
++            /* Kompakt: every point only at log level 2, like the [B] lines; it ignored fts_log_level. */
++            if (ts_data->log_level >= 2) {
+ 			FTS_DEBUG("[xyy]P%d(%d, %d)[p:%d,tm:%d] DOWN!",
+ 					  events[i].id, events[i].x,
+ 					  events[i].y, events[i].p,
+ 					  events[i].area);
++            }
+             if (EVENT_DOWN(events[i].flag) && (finger_num == 0)) {
+                 FTS_INFO("abnormal touch data from fw");
+                 return -EIO;
+-- 
+2.43.0
+

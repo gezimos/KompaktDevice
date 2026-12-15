@@ -30,10 +30,14 @@ the loader it works with.
   the module as `driver=` (`vendor/scripts/apply-open-eink.sh <stage> <module dir> <mode>`).
 - `/metadata/kompakt_eink` wins over the property.
 - Fallback: an open driver that cannot start hands the panel to meink in the
-  same probe. A shadow or open boot that never reaches boot completed
-  (`boot_ok`) makes the next boot use meink and writes `meink` to
-  `/metadata/kompakt_eink`, with the reason in `/metadata/kompakt_eink_fallback`.
-  Remove `/metadata/kompakt_eink` to return to the vendor's mode.
+  same probe, for that boot only; the reason goes to
+  `/metadata/kompakt_eink_fallback` marked `this boot only`, and the next boot
+  tries the mode again. `/metadata/kompakt_eink_boot` counts the shadow or open
+  boots in a row that never reach boot completed (`boot_ok`); at 2 the next
+  boot uses meink and writes `meink` to `/metadata/kompakt_eink`, with the
+  reason in `/metadata/kompakt_eink_fallback` (kernel 0077, vendor 366; before
+  it, one such boot was enough). Remove `/metadata/kompakt_eink` to return to
+  the vendor's mode.
 - Power-off charging (`on charger`) also writes `boot_ok`: a charging start
   never reaches boot completed. Before vendor 356 it turned the driver off.
 - There is no switch to meink while running.
@@ -105,6 +109,7 @@ adb reboot
 | 0047 | The lock clears the panel before the AOD | The driver gets `want_next_clear`, as at the AOD entry |
 | 0048 | Fast speed is the count asked for, 2 to 11 | Applies; one table rewrite feeds both drivers |
 | 0049 | Panel writes wait out a system suspend | Applies (HAL) |
+| 0078 | Fast speed follows the panel's temperature | Applies; the floor is in the shared table, the spike filter and the 30 s re-read are this driver's only |
 | 0051 | meink gets the newest frame | Gate off; see above |
 
 ## Experiments in the patch

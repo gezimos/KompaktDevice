@@ -1,0 +1,196 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 18:40:00 +0100
+Subject: [PATCH] kompakt: routine driver lines stay out of the kernel log
+
+MediaTek's drivers log routine readings at notice and info level, so
+the kernel log fills with them and holds only a few minutes. Each is
+now at debug level (dynamic debug, off by default) or behind the
+driver's own switch, which still turns it back on:
+
+- PMIC thermal zones: the debug log was on, four lines on every
+  temperature read (tzpmic_log turns it on).
+- Charger: probe set the driver's log level to debug, and every
+  property read was logged as an error; errors only now (log_level in
+  sysfs raises it), the property read and the vbus read at debug.
+- Bluetooth UART (BTIF): info lines on every suspend and resume;
+  warnings and errors only.
+- SD and eMMC: the clock, power-off, timing-restore and tuning lines
+  on every resume, at debug as upstream logs the clock.
+- I2C: "no need switch top pll" on every resume.
+
+Suspend, resume and wake-reason lines are kept.
+
+---
+diff --git a/drivers/misc/mediatek/thermal/mt6761/src/mtk_pmic_efuse.c b/drivers/misc/mediatek/thermal/mt6761/src/mtk_pmic_efuse.c
+index b2a2fea..e998bd7 100644
+--- a/drivers/misc/mediatek/thermal/mt6761/src/mtk_pmic_efuse.c
++++ b/drivers/misc/mediatek/thermal/mt6761/src/mtk_pmic_efuse.c
+@@ -33,7 +33,8 @@
+  *Local variable definition
+  *=============================================================
+  */
+-int mtktspmic_debug_log = 1;
++/* Kompakt: debug log off; the tzpmic_log proc file turns it on. */
++int mtktspmic_debug_log;
+ /* Cali */
+ static __s32 g_o_vts;
+ static __s32 g_o_vts_2;
+diff --git a/drivers/misc/mediatek/thermal/common/thermal_zones/mtk_ts_pmic.c b/drivers/misc/mediatek/thermal/common/thermal_zones/mtk_ts_pmic.c
+index 203a34d..fceeb09 100644
+--- a/drivers/misc/mediatek/thermal/common/thermal_zones/mtk_ts_pmic.c
++++ b/drivers/misc/mediatek/thermal/common/thermal_zones/mtk_ts_pmic.c
+@@ -673,7 +673,7 @@
+ 	struct proc_dir_entry *mtktspmic_dir = NULL;
+ 	struct mt6397_chip *chip;
+ 
+-	mtktspmic_debug_log = 1;
++	mtktspmic_debug_log = 0;
+ 
+ 	chip = (struct mt6397_chip *)dev_get_drvdata(pdev->dev.parent);
+ 	mtktspmic_info("[%s]\n", __func__);
+diff --git a/drivers/power/supply/mtk_charger.c b/drivers/power/supply/mtk_charger.c
+index 0fc931a..3019378 100644
+--- a/drivers/power/supply/mtk_charger.c
++++ b/drivers/power/supply/mtk_charger.c
+@@ -1827,7 +1827,7 @@
+ 
+ 	info = (struct mtk_charger *)power_supply_get_drvdata(psy);
+ 
+-	chr_err("%s psp:%d\n",
++	chr_debug("%s psp:%d\n",
+ 		__func__, psp);
+ 
+ 
+@@ -2133,7 +2133,8 @@
+ 		chr_err("register psy2 fail:%d\n",
+ 			PTR_ERR(info->psy2));
+ 
+-	info->log_level = CHRLOG_DEBUG_LEVEL;
++	/* Kompakt: errors only; the log_level sysfs file still raises it. */
++	info->log_level = CHRLOG_ERROR_LEVEL;
+ 
+ 	info->pd_adapter = get_adapter_by_name("pd_adapter");
+ 	if (!info->pd_adapter)
+diff --git a/drivers/power/supply/mtk_charger_intf.c b/drivers/power/supply/mtk_charger_intf.c
+index b6da3b1..424c3d9 100644
+--- a/drivers/power/supply/mtk_charger_intf.c
++++ b/drivers/power/supply/mtk_charger_intf.c
+@@ -191,7 +191,7 @@
+ 	}
+ 	*vchr = prop.intval;
+ 
+-	pr_notice("%s vbus:%d\n", __func__,
++	pr_debug("%s vbus:%d\n", __func__,
+ 		prop.intval);
+ 	return ret;
+ }
+diff --git a/drivers/misc/mediatek/btif/common/mtk_btif.c b/drivers/misc/mediatek/btif/common/mtk_btif.c
+index b9941f6..0eaf48b 100644
+--- a/drivers/misc/mediatek/btif/common/mtk_btif.c
++++ b/drivers/misc/mediatek/btif/common/mtk_btif.c
+@@ -205,7 +205,8 @@
+ int g_enable_btif_rxd_test;
+ #endif
+ #endif
+-static int mtk_btif_dbg_lvl = BTIF_LOG_INFO;
++/* Kompakt: warnings and errors; info printed on every suspend and resume. */
++static int mtk_btif_dbg_lvl = BTIF_LOG_WARN;
+ #if BTIF_RXD_BE_BLOCKED_DETECT
+ static struct timespec64 btif_rxd_time_stamp[MAX_BTIF_RXD_TIME_REC];
+ #endif
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index 7a112a5..6edcdb9 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -1740,7 +1740,7 @@
+ {
+ 	struct mmc_ios *ios = &host->ios;
+ 
+-	dev_info(host->parent, "%s: clock %uHz busmode %u powermode %u cs %u Vdd %u "
++	dev_dbg(host->parent, "%s: clock %uHz busmode %u powermode %u cs %u Vdd %u "
+ 		"width %u timing %u\n",
+ 		 mmc_hostname(host), ios->clock, ios->bus_mode,
+ 		 ios->power_mode, ios->chip_select, ios->vdd,
+@@ -1796,7 +1796,7 @@
+ 		pr_info("%s: tuning execution failed: %d\n",
+ 			mmc_hostname(host), err);
+ 	} else {
+-		pr_info("%s: tuning execution ok: %d\n",
++		pr_debug("%s: tuning execution ok: %d\n",
+ 			mmc_hostname(host), err);
+ 		mmc_retune_enable(host);
+ 	}
+diff --git a/drivers/mmc/host/mediatek/ComboA/sd.c b/drivers/mmc/host/mediatek/ComboA/sd.c
+index 8faafff..8bf8028 100644
+--- a/drivers/mmc/host/mediatek/ComboA/sd.c
++++ b/drivers/mmc/host/mediatek/ComboA/sd.c
+@@ -824,7 +824,7 @@
+ 	/* need because clk changed.*/
+ 	host->max_busy_timeout_ms = msdc_max_busy_timeout_ms(host);
+ 	msdc_set_timeout(host, host->timeout_ns, host->timeout_clks);
+-	pr_info("msdc%d -> !!! Set<%dKHz> Source<%dKHz> -> sclk<%dKHz> timing<%d> mode<%d> div<%d> hs400_div_dis<%d>\n",
++	pr_debug("msdc%d -> !!! Set<%dKHz> Source<%dKHz> -> sclk<%dKHz> timing<%d> mode<%d> div<%d> hs400_div_dis<%d>\n",
+ 		host->id, hz/1000, hclk/1000, sclk/1000, (int)timing, mode, div,
+ 		hs400_div_dis);
+ 
+@@ -4279,7 +4279,7 @@
+ 		&& mmc->card && mmc_card_suspended(mmc->card)
+ 		&& ios->timing != MMC_TIMING_LEGACY) {
+ 			msdc_restore_timing_setting(host);
+-			pr_notice("[AUTOK]eMMC restored timing setting\n");
++			pr_debug("[AUTOK]eMMC restored timing setting\n");
+ 		} else if (ios->timing == MMC_TIMING_MMC_HS400) {
+ 			msdc_execute_tuning(host->mmc,
+ 				MMC_SEND_TUNING_BLOCK_HS200);
+diff --git a/drivers/mmc/host/mediatek/ComboA/mt6765/msdc_cust.c b/drivers/mmc/host/mediatek/ComboA/mt6765/msdc_cust.c
+index 90959d7..cf07397 100644
+--- a/drivers/mmc/host/mediatek/ComboA/mt6765/msdc_cust.c
++++ b/drivers/mmc/host/mediatek/ComboA/mt6765/msdc_cust.c
+@@ -135,7 +135,7 @@
+ 		}
+ 	} else {  /* want to power off */
+ 		if (*status != 0) {  /* has been powerred on */
+-			pr_notice("msdc power off\n");
++			pr_debug("msdc power off\n");
+ 			(void)regulator_disable(reg);
+ 			*status = 0;
+ 		} else {
+diff --git a/drivers/mmc/host/mediatek/ComboA/autok.h b/drivers/mmc/host/mediatek/ComboA/autok.h
+index b9e4767..bd0552d 100644
+--- a/drivers/mmc/host/mediatek/ComboA/autok.h
++++ b/drivers/mmc/host/mediatek/ComboA/autok.h
+@@ -78,7 +78,7 @@
+ 
+ #define AUTOK_RAWPRINT(_fmt ...)           \
+ ({                                         \
+-	pr_info(_fmt);                     \
++	pr_debug(_fmt);                    \
+ })
+ 
+ enum ERROR_TYPE {
+diff --git a/drivers/i2c/busses/i2c-mtk.c b/drivers/i2c/busses/i2c-mtk.c
+index 02f6d51..62c6353 100644
+--- a/drivers/i2c/busses/i2c-mtk.c
++++ b/drivers/i2c/busses/i2c-mtk.c
+@@ -1965,7 +1965,7 @@
+ 		clk_set_parent(i2c_pll_info.clk_mux, i2c_pll_info.clk_p_univ);
+ 		clk_disable_unprepare(i2c_pll_info.clk_mux);
+ 	} else {
+-		pr_info("i2c no need switch top pll\n");
++		pr_debug("i2c no need switch top pll\n");
+ 	}
+ #endif
+ }
+@@ -1997,7 +1997,7 @@
+ 		pr_info("i2c after parent: %s\n", parent);
+ 		clk_disable_unprepare(i2c_pll_info.clk_mux);
+ 	} else {
+-		pr_info("i2c no need switch top pll\n");
++		pr_debug("i2c no need switch top pll\n");
+ 	}
+ 
+ 	return ret;
+-- 
+2.43.0
+

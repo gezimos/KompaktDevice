@@ -36,7 +36,7 @@ lib/modules/meink_hal.ko, meink_loader.ko   ours, GPL, built from kernel/patches
 lib/modules/meink.ko                        Mudita's, with our pictures (apply-boot-logo.sh)
 lib64/hw/fpsensor_fingerprint.default.so    navigation on (tools/patch-fp-navigator.py)
 etc/fpsensor_nav.ini                        its settings (apply-fp-navigator.sh)
-etc/selinux/vendor_sepolicy.cil             e-ink and battery nodes reachable (apply-eink-access.sh, apply-battery-access.sh); the modem gate's domain and property (apply-offline-modem-gate.sh)
+etc/selinux/vendor_sepolicy.cil             e-ink and battery nodes reachable (apply-eink-access.sh, apply-battery-access.sh); the speaker amp's mode for the Volume booster (apply-speaker-amp-access.sh); the modem gate's domain and property (apply-offline-modem-gate.sh)
 etc/selinux/vendor_property_contexts        vendor.kompakt. (apply-offline-modem-gate.sh)
 etc/init/init.cccimdinit.rc                 ccci_mdinit disabled, started by the property (apply-offline-modem-gate.sh)
 etc/init/kompakt-modem.rc, etc/kompakt-modem-gate.sh   the modem started once Offline+ is off (apply-offline-modem-gate.sh)

@@ -16,7 +16,7 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   refaults from zram are seen too. On by default. On the owner's phone, in a
   heavy round of 42 apps, a video and Maps: memory stalls 12.0 to 5.3 s a
   round, lmkd kills 21.5 to 3. By Jackson Goode. `kernel/patches/0053` to
-  `0059`. Boot 285 on.
+  `0058`. Boot 285 on.
 
 ### Front light
 
@@ -27,6 +27,16 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   before at 255. Numbers saved under the old map mean a different light;
   KompaktOS converts them once at boot, so boot and system go together.
   `kernel/patches/0060`. Boot 287.
+
+### Sound
+
+- **The speaker's loudness can be chosen.** The speaker amplifier has a loud
+  mode, which hisses faintly while it is on, and a quieter one with no hiss.
+  MediaTek's code always used the loud one; the kernel now takes either, and
+  the Kompakt app's Volume booster switches between them. Only the
+  loudspeaker uses this amplifier, not the earpiece or headphones.
+  `kernel/patches/0073`, `vendor/scripts/apply-speaker-amp-access.sh`. Boot
+  300, vendor 365.
 
 ### Recovery
 
@@ -51,6 +61,18 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
 
 ### E-ink
 
+- **Fast speeds follow the panel's temperature.** Cold ink moves slower:
+  Mudita's own fast waveform runs 7 frames from 24 °C up, 9 at 21 to 23 °C,
+  11 at 18 to 20 °C, and more below. Speed 5 was 5 frames at any temperature,
+  under half of what a 19 °C panel needs, and ghosted badly there. Each
+  temperature band now has a floor, 5/7 of Mudita's count (`a2_min` of
+  `meink_loader`: 19 17 15 13 11 9 7 6 5 5 5 5 5 5), and a lower speed is
+  lifted to it: speed 5 is 5 frames on a warm panel, 6 at 21 to 23 °C and
+  7 at 18 to 20 °C. Our driver reads the panel's real temperature (the
+  sensor plus Mudita's +11, whatever the Text speed's offset), again every
+  30 s while Fast runs, and ignores the sensor's short jumps 4 °C up: a
+  warmer reading counts only after 2 minutes of warmer reads.
+  `kernel/patches/0078`, vendor 368.
 - **Two things changing at once update together in the Fast modes.** A frame
   with two separate changed areas took two panel passes, one after the other;
   it now takes one. Two areas moving at once update about twice as often
@@ -75,23 +97,15 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   modes only change pixels whose grey changes. The first frame after such a
   switch now gets one full flash, then the mode carries on as before. The
   other direction already cleared. `kernel/patches/0067`, vendor 360.
-- **Faster scrolling in the Fast modes.** The next frame is prepared while
-  the panel is still showing the current one, so it goes out the moment the
-  panel is ready: about 12% more frames in the same scroll (29 to 32-33 in
-  a 4 second test at Fast speed 5). Text and Quality are limited by the
-  panel and stay the same. `kernel/patches/0066`, vendor 360.
-- **Less CPU while the screen changes.** Each new frame is handed over
-  instead of copied: the capture thread uses 85% less CPU and the whole
-  phone about a quarter less during a scroll, in every mode.
-  `kernel/patches/0065`, boot 291.
 - **Our e-ink driver runs the panel.** `kompakt_eink.ko` renders the frames
   in place of Mudita's `meink.ko`: the grey conversion and Mudita's dither,
   the waveform upload, the panel commands and meink's render state machine.
-  meink stays loaded for its waveform table and as the fallback: a boot that
-  never completes with our driver goes back to meink for good, with the
+  meink stays loaded for its waveform table and as the fallback: two boots in
+  a row that never complete with our driver go back to meink for good, and a
+  start that fails inside a boot uses meink for that boot only, with the
   reason in `/metadata/kompakt_eink_fallback`. It sends only the newest frame,
   and sends nothing when no newer one came. Vendor 333 on.
-  `kernel/patches/0052`, `docs/Open-eink-driver.md`.
+  `kernel/patches/0052`, `0077` (vendor 366), `docs/Open-eink-driver.md`.
 - **Charging while switched off no longer turns our e-ink driver off.** A
   start in power-off charging never reaches boot completed, so the next normal
   start took it for a failed boot and went back to meink for good. Charging
@@ -149,6 +163,10 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   `vendor/scripts/apply-no-fingerprint.sh` takes the feature away, so Android
   never starts the fingerprint service and the HAL is not started. Not in the
   release vendor; flashing the normal vendor of the same build undoes it.
+- **The fingerprint driver no longer frees its interrupt twice.** Each restart
+  of the fingerprint service left a kernel warning with a stack trace, again
+  and again on a phone whose sensor service keeps restarting.
+  `kernel/patches/0074`.
 
 ### Battery
 
@@ -156,6 +174,12 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   report each second, 61 % of all kernel log lines (34 lines a second). Its
   log level is now set to warnings, errors and state changes when the driver
   loads and again each time Wi-Fi starts. `vendor/scripts/apply-wlan-log-level.sh`.
+- **The kernel logs less.** MediaTek's drivers wrote routine readings into the
+  kernel log: four lines on every temperature read, every battery and charger
+  reading, and Bluetooth, SD card and I2C lines on every sleep and wake; the
+  touch driver wrote a line for every point of every touch. They are now at
+  debug level, off by default, so the log keeps what matters for longer. Touch
+  down and up are still logged. `kernel/patches/0075`, `0076`.
 
 ## 1.3 (2026-11-21)
 

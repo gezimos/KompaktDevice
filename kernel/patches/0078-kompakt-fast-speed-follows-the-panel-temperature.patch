@@ -1,0 +1,264 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 22:30:00 +0100
+Subject: [PATCH] kompakt: fast speed follows the panel's temperature
+
+kompakt_wf_a2frames gave every temperature band exactly the count asked
+for. The panel maker's own A2 runs 7 frames from 24 C up, 9 at 21 to 23,
+11 at 18 to 20, 13 at 15 to 17 and so on down to 27: cold ink moves
+slower. So "5" was 71 % of the maker's drive on a warm panel and 45 % at
+19 C, where it left heavy ghosting while 7 (64 %) stayed clean.
+
+The loader now keeps a floor for each band, 5/7 of the band's own count
+rounded down (19 17 15 13 11 9 7 6 5 5 5 5 5 5): a count below it is
+lifted to it, never past the band's own. A speed runs as asked on a warm
+panel and only as fast as the ink follows on a cold one. The floors are
+the module parameter a2_min, read at the next table rewrite; 0 switches a
+band's floor off. meink's upload line ends with the count asked for.
+
+The open driver picks A2's band from the panel's real temperature, the
+sensor plus Mudita's own correction, not from the offset the Text speed
+moves. The sensor now and then reads 4 degrees high for a second or two
+(20 of 103 reads in one evening: 8 as 12, 9 as 13), which would give a
+19 C panel the frames of a 24 C one. So a colder reading counts at once,
+and a warmer one only when every read for 2 minutes, at least three and
+none more than 45 s apart, was warmer; then the coldest of them counts.
+It reads the sensor again before a Fast pass, at most every 30 s, and
+uploads A2 for the new band when it moved; until now the sensor was read
+only when a table went up, so a phone warming in the hand kept the cold
+count. Each upload line shows the reading used (use=). meink still reads
+the sensor only when a table goes up, spikes included.
+
+---
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -412,6 +412,12 @@
+     int bpp;                            /* +0xa8 */
+     int temp_raw;
+     int temp_corr;
++    int temp_real;                      /* Mudita's own correction: sensor + this is the panel's temperature */
++    int a2_raw;                         /* the sensor reading A2 goes by, -1 none yet */
++    int a2_band;                        /* the band A2 was last uploaded for */
++    unsigned long a2_read;              /* jiffies of the last sensor read for it */
++    int a2_warm_n, a2_warm_min;         /* warmer readings in a row, the coldest of them */
++    unsigned long a2_warm_at, a2_warm_last;     /* when the first and the last came */
+     int failed;                         /* the panel stopped answering */
+ } kd;
+ 
+@@ -480,11 +486,61 @@
+ /* meink's lock on meink_lut_value against the loader's rewrites. */
+ static DEFINE_MUTEX(kd_lut_mutex);
+ 
+-/* Read the temperature and upload the waveform for type; api mutex held. */
+-static int kd_set_waveform(int type)
++/* The panel's sensor, as meink reads it; api mutex held. */
++static int kd_read_temp(void)
+ {
+-    unsigned int off, n;
+-    int bpp = 4, eff = 6, raw = 0, t, ret;
++    int raw = 0;
++
++    kd.tx[0] = 0x40;
++    kd_write(kd.tx, 1);
++    eink_read(kd.hal, &raw, 1);
++    raw &= 0xff;
++    return raw == 0xff ? 8 : raw;
++}
++
++/*
++ * Kompakt: the reading A2 goes by. The loader gives each band the fewest frames
++ * that stay clean at it, so a reading too warm means ghosting. The sensor now
++ * and then reads 4 degrees high for a second or two (20 of 103 reads in one
++ * evening: 8 as 12, 9 as 13), so a reading colder than the one in use counts at
++ * once, and a warmer one only when every reading for KD_A2_WARM_MS, at least
++ * three of them and none KD_A2_GAP_MS after the one before, was warmer; then
++ * the coldest of those counts. Fast reads every KD_A2_RECHECK_MS, so a gap
++ * means nobody looked, and the count starts over: more frames, never ghosting.
++ */
++#define KD_A2_WARM_MS 120000
++#define KD_A2_GAP_MS 45000
++
++static int kd_a2_temp(int raw, unsigned long now)
++{
++    if (kd.a2_raw < 0 || raw <= kd.a2_raw) {
++        kd.a2_raw = raw;
++        kd.a2_warm_n = 0;
++    } else if (!kd.a2_warm_n || time_after(now, kd.a2_warm_last + msecs_to_jiffies(KD_A2_GAP_MS))) {
++        kd.a2_warm_n = 1;
++        kd.a2_warm_min = raw;
++        kd.a2_warm_at = kd.a2_warm_last = now;
++    } else {
++        kd.a2_warm_last = now;
++        kd.a2_warm_n++;
++        kd.a2_warm_min = min(kd.a2_warm_min, raw);
++        if (kd.a2_warm_n >= 3 && time_after_eq(now, kd.a2_warm_at + msecs_to_jiffies(KD_A2_WARM_MS))) {
++            kd.a2_raw = kd.a2_warm_min;
++            kd.a2_warm_n = 0;
++        }
++    }
++    return kd.a2_raw;
++}
++
++/*
++ * Upload the waveform for type at the sensor reading raw; api mutex held. A2's
++ * band comes from the panel's real temperature, the reading kd_a2_temp settled
++ * on plus Mudita's own correction, not from the offset the Text speed moves.
++ */
++static int kd_load_waveform(int type, int raw, bool a2_counted)
++{
++    unsigned int off, n, band;
++    int bpp = 4, eff = 6, use = raw, corr = kd.temp_corr, ret;
+     const u8 *rec;
+ 
+     if (type >= 1 && type <= 6) {
+@@ -493,14 +549,18 @@
+     }
+     kd.bpp = bpp;
+ 
+-    kd.tx[0] = 0x40;
+-    kd_write(kd.tx, 1);
+-    eink_read(kd.hal, &raw, 1);
+-    raw &= 0xff;
+-    if (raw == 0xff)
+-        raw = 8;
+-    t = kd.temp_corr + raw;
+-    off = kd_band(t) * WF_REC;
++    if (eff == 2) {
++        corr = kd.temp_real;
++        use = a2_counted ? kd.a2_raw : kd_a2_temp(raw, jiffies);
++        kd.a2_read = jiffies;
++    }
++    band = kd_band(corr + use);
++    if (eff == 2) {
++        if (kd.a2_band >= 0 && band != (unsigned int)kd.a2_band)
++            pr_info("kompakt-eink: A2 band %d > %u, the panel reads %d+%d\n", kd.a2_band, band, use, corr);
++        kd.a2_band = band;
++    }
++    off = band * WF_REC;
+     if (eff != 1)
+         off += kd_group_off(eff);
+     kd.temp_raw = raw;
+@@ -517,13 +577,19 @@
+     kd.tx[0] = 0x22;
+     memcpy(kd.tx + 1, rec + 0x4041, 0x100);
+     ret |= kd_write(kd.tx, 0x101);
+-    pr_info_ratelimited("kompakt-eink: upload %s band %u N=%u crc=%08x t=%d+%d\n", kd_group_name(eff),
+-            off % (14 * WF_REC) / WF_REC, n, crc32_le(0, rec, n * 64 + 0x41), raw, kd.temp_corr);
++    pr_info_ratelimited("kompakt-eink: upload %s band %u N=%u crc=%08x t=%d+%d use=%d\n", kd_group_name(eff),
++            off % (14 * WF_REC) / WF_REC, n, crc32_le(0, rec, n * 64 + 0x41), raw, corr, use);
+     mutex_unlock(&kd_lut_mutex);
+     kd.wf = eff;
+     return ret;
+ }
+ 
++/* Read the temperature and upload the waveform for type; api mutex held. */
++static int kd_set_waveform(int type)
++{
++    return kd_load_waveform(type, kd_read_temp(), false);
++}
++
+ static u8 kd_mode_byte(void)
+ {
+     return kd_wf_nibble[kd.wf] | (kd.refresh ? 0x04 : 0x00) | 0x08;
+@@ -902,13 +968,36 @@
+     if (kr.dither_type)
+         kd_dither(frame, kr.dithered, (s16)kr.dither_param);
+ }
++
++/*
++ * Kompakt: a Fast session can last an hour while the panel warms in the hand or
++ * cools outdoors, and the sensor was only read when a table went up. Before a
++ * pass, at most every KD_A2_RECHECK_MS, read it again and upload A2 for the new
++ * band when it moved. 12 ms on the wire.
++ */
++#define KD_A2_RECHECK_MS 30000
+ 
++static void kd_a2_recheck(void)
++{
++    int raw;
++
++    if (kd.wf != 2 || kd.a2_raw < 0 || time_before(jiffies, kd.a2_read + msecs_to_jiffies(KD_A2_RECHECK_MS)))
++        return;
++    mutex_lock(&kd.api);
++    kd.a2_read = jiffies;
++    raw = kd_read_temp();
++    if (kd_band(kd_a2_temp(raw, jiffies) + kd.temp_real) != (unsigned int)kd.a2_band)
++        kd_load_waveform(2, raw, true);
++    mutex_unlock(&kd.api);
++}
++
+ /* Upload a grey frame in the current waveform and refresh; no wait after. */
+ static int kd_upload(const u8 *frame)
+ {
+     unsigned int n = kd_payload(kd.bpp);
+     int ret;
+ 
++    kd_a2_recheck();
+     mutex_lock(&kd.api);
+     ret = kd_window();
+     if (ret == 0) {
+@@ -1569,6 +1658,8 @@
+     kr.n = 1;
+     kr.r = 2;
+     kd.temp_corr = kd_file_tcorr > -1000 ? kd_file_tcorr : READ_ONCE(*meink_tcorr);
++    kd.temp_real = kd.temp_corr;
++    kd.a2_raw = kd.a2_band = -1;
+ 
+     /* EinkImageCreate, then hsmThreadedInit's contrast 12, brightness 100, gamma 0.50 */
+     ki.bypass4 = 1;
+diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
+--- a/drivers/misc/mudita/eink_loader/loader.c
++++ b/drivers/misc/mudita/eink_loader/loader.c
+@@ -1613,6 +1613,15 @@
+ #define WF_A2N(flags)     (((flags) >> WF_A2N_SHIFT) & WF_A2N_MASK)
+ #define WF_GLT(flags)     (((flags) >> WF_GLT_SHIFT) & WF_GLT_MASK)
+ #define WF_GL16_MIN_N     4               /* never trim a GL16 record below this */
++
++/*
++ * Kompakt: the fewest A2 frames each temperature band stays clean at, 5/7 of the
++ * band's own count. A Fast speed below it is lifted to it, so a speed runs as
++ * asked on a warm panel and only as fast as the ink follows on a cold one.
++ * 0 switches a band's floor off. Read at the next table rewrite.
++ */
++static unsigned int a2_min[WF_BANDS] = { 19, 17, 15, 13, 11, 9, 7, 6, 5, 5, 5, 5, 5, 5 };
++module_param_array(a2_min, uint, NULL, 0644);
+ 
+ enum { WF_INIT, WF_A2, WF_DU2, WF_GL16, WF_GC16, WF_OTHER };
+ static const char * const wf_name[] = { "INIT", "A2", "DU2", "GL16", "GC16", "other" };
+@@ -1814,8 +1823,13 @@
+     if (group != WF_A2)
+         return 0;
+ 
+-    /* Kompakt: the count asked for, 2 to 11, whatever the band's own; 0 leaves the band alone. a2short is 5. */
++    /*
++     * Kompakt: the count asked for, 2 to 11, but no fewer than the band's floor, which never
++     * lengthens a band past its own count; 0 leaves the band alone. a2short is 5.
++     */
+     w = WF_A2N(flags);
++    if (w)
++        w = max(w, min(READ_ONCE(a2_min[band]), n));
+     if (w && w != n) {
+         nn = w;
+         done |= WF_A2SHORT;
+@@ -1925,14 +1939,15 @@
+     WRITE_ONCE(kompakt_fg_live, ret == 0 && group == WF_DU2 && (done & WF_FG));
+ 
+     /* crc and length match the lutd= field of refresh_time when this record went out */
+-    pr_info("kompakt-wf: upload %s band %u N=%u crc=%08x/%u%s%s%s%s%s%s%s%s\n", wf_name[group],
++    pr_info("kompakt-wf: upload %s band %u N=%u crc=%08x/%u%s%s%s%s%s%s%s%s ask=%u\n", wf_name[group],
+             idx % WF_BANDS, rec[0], crc32_le(0, rec, rec[0] * WF_FRAME + 0x41),
+             rec[0] * WF_FRAME + 0x41,
+             done ? "" : " stock", done & WF_GU16 ? " gu16" : "", done & WF_DU4 ? " du4" : "",
+             done & WF_FG ? " fgrey" : "", done & WF_A2MOVE ? " a2move" : "",
+             done & WF_CLEAN ? " clean" : "", done & WF_GL16TRIM ? " gl16trim" : "",
+             done & WF_A2GREY ? (done & WF_A2SHORT ? " a2grey a2frames" : " a2grey")
+-                             : (done & WF_A2SHORT ? " a2frames" : ""));
++                             : (done & WF_A2SHORT ? " a2frames" : ""),
++            group == WF_A2 ? WF_A2N(READ_ONCE(wf_flags)) : 0);  /* the Fast count asked for; N is what the band gives */
+     return ret;
+ }
+ 
+-- 
+2.43.0
+
