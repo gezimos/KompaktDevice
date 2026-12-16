@@ -116,7 +116,9 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   (`sleep_image_mode`). A picture written while the phone sleeps is painted on
   the sleeping panel (`sleep_image_repaint`), and the power-down can wait
   1.5 s for the first one (`sleep_image_defer`). KompaktOS's always-on display
-  and Kompakt Sleep's screens are shown this way. `kernel/patches/0052`.
+  and Kompakt Sleep's screens are shown this way, in the tones of Fast + dither
+  whatever mode the app in front uses. `kernel/patches/0052`, `0079`
+  (vendor 369).
 - **A reading app's page stays when the phone locks** (`sleep_image_keep`,
   set by the Kompakt app in E-reader mode), and a page written since is
   painted over it in 16 greys (`sleep_image_page`): KOReader's next page,

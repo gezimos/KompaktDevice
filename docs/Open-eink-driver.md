@@ -66,7 +66,11 @@ adb reboot
   send the frame as its dither draws it; meink sends it undithered.
 - **The sleep screen.** Painted from `sleep_image` at the power-down, in A2
   dithered or in GL16 (`sleep_image_mode`); `sleep_image_keep` 1 leaves the
-  page on the glass instead (E-reader mode).
+  page on the glass instead (E-reader mode). The picture, a repaint and a
+  page painted while locked go through the start-up tone table (gamma 0.50,
+  contrast 12, brightness 100, as in Fast + dither and Text), not the one the
+  app in front set: Fast, soft's contrast 8 turned the white into dots
+  (kernel 0079, vendor 369).
 - **The reading app's next page.** While a kept page is on the sleeping
   panel, `sleep_image_page` (write 1, vendor 352) paints a picture written to
   `sleep_image` since over it, in GL16: the page a volume key turned while

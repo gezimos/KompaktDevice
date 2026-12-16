@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:35:00 +0100
+Subject: [PATCH] kompakt: the sleep screen stays white under Fast, soft
+
+The open driver converted the sleep picture with the grey table of the
+mode the app in front had set, then dithered it to black and white. Fast,
+soft sets contrast 8, so the picture's white became 204, and
+Floyd-Steinberg at Mudita's cut-off (160) turns a field of 204 into black
+dots on a fifth of the pixels. Whenever the phone locked from a Fast, soft
+app, the whole sleep screen was dotted: a tester's launcher, where the
+sleep frame on the wire was 21 % black from its first row. meink painted
+KompaktService's two-ink copy undithered, where 204 still cuts to white,
+so 1.3 never showed it.
+
+A picture now goes through the start-up table, gamma 0.50, contrast 12,
+brightness 100: the one Fast + dither and Text use, so a sleep screen
+looks as it did when the phone locked from one of them. The same holds
+for a sleep repaint and for a reading app's page painted while locked.
+ki_level is ki_build's transfer, unchanged: the tables match for every
+gamma, contrast 0 to 25 and brightness 0 to 200.
+
+---
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -709,21 +709,30 @@
+ } ki;
+ static DEFINE_MUTEX(ki_mutex);
+ 
+-static void ki_build(void)
++/* One grey through meink's transfer: gamma, contrast in tenths, brightness in percent. */
++static u8 ki_level(int gamma, unsigned int contrast, unsigned int brightness, unsigned int v)
+ {
+-    unsigned int v, u;
++    unsigned int u = gamma == -1 ? v : kd_gamma[gamma][v];
+     int s;
++
++    u = u * contrast / 10;
++    if (u > 254)
++        u = 255;
++    s = (int)(brightness * 255u / 100) - 255 + (int)u;
++    if (s > 254)
++        s = 255;
++    if (s < 0)
++        s = 0;
++    return s;
++}
+ 
++static void ki_build(void)
++{
++    unsigned int v;
++    u8 s;
++
+     for (v = 0; v < 256; v++) {
+-        u = ki.gamma == -1 ? v : kd_gamma[ki.gamma][v];
+-        u = u * ki.contrast / 10;
+-        if (u > 254)
+-            u = 255;
+-        s = (int)(ki.brightness * 255u / 100) - 255 + (int)u;
+-        if (s > 254)
+-            s = 255;
+-        if (s < 0)
+-            s = 0;
++        s = ki_level(ki.gamma, ki.contrast, ki.brightness, v);
+         ki.t[3][v] = s;
+         ki.t[2][v] = s >> 4;
+         ki.t[1][v] = s >> 6;
+@@ -1402,13 +1411,24 @@
+ static bool kd_glass_other;             /* the glass shows the sleep picture or a clear, not the frame */
+ #define KD_SLEEP_DEFER_MS 1500
+ 
++/*
++ * Kompakt: a picture goes through the start-up table (gamma 0.50, contrast 12, brightness 100,
++ * as in Fast + dither and Text), not the front app's: Fast, soft's contrast 8 made white 204,
++ * which the dither spread as dots over the whole sleep screen.
++ */
++static u8 kd_pic_sum[766];
++
+ /* The panel is powered; the picture straight to the glass, the user's mode untouched. */
+ static void kd_paint_picture(const u8 *argb, bool quality)
+ {
++    unsigned int v;
++
+     mutex_lock(&kd.session);
+     kd_sleep_fresh = false;
+     mutex_lock(&ki_mutex);
+-    kd_grey((const u32 *)argb, kr.dithered, ki.sum);
++    for (v = 0; v < ARRAY_SIZE(kd_pic_sum); v++)
++        kd_pic_sum[v] = ki_level(1, 12, 100, v / 3);
++    kd_grey((const u32 *)argb, kr.dithered, kd_pic_sum);
+     mutex_unlock(&ki_mutex);
+     if (quality) {
+         kr_params(6, 1, 0);
