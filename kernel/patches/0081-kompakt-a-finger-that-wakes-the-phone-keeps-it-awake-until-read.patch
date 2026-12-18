@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:30:00 +0100
+Subject: [PATCH] kompakt: a finger that wakes the phone keeps it awake until read
+
+The fpsensor driver's wake lock was commented out with the old wakelock
+API, so nothing held the phone awake after the sensor's interrupt
+resumed it. Seen on 2026-12-18: a touch resumed the phone, the HAL
+started reading 60 ms later and the phone suspended again 40 ms after
+that, mid-read; the match finished only when the power key woke it ten
+seconds later. The interrupt now holds a wakeup source for 2 s, as the
+vendor's 1 s wake lock did, with room for SystemUI to take its own
+(BiometricUnlockController) on a slow phone.
+
+---
+diff --git a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+index 3fd63f2..e06413a 100644
+--- a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
++++ b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+@@ -298,6 +298,10 @@ static irqreturn_t fpsensor_irq(int irq, void *handle)
+     ** since this is interrupt context (other thread...) */
+     smp_rmb();
+    // wake_lock_timeout(&fpsensor_dev->ttw_wl, msecs_to_jiffies(1000));
++    /* Kompakt: the vendor's wake lock went with its old API, so a touch that woke the
++     * phone let it sleep again mid-read. 2 s to read and match, and for SystemUI to take its own. */
++    if (fpsensor_dev->ttw_ws)
++        __pm_wakeup_event(fpsensor_dev->ttw_ws, 2000);
+     setRcvIRQ(1);
+     wake_up_interruptible(&fpsensor_dev->wq_irq_return);
+ 
+@@ -971,6 +975,7 @@ static int fpsensor_probe(struct platform_device *spi)
+     fpsensor_spi_clk_enable(1);
+     init_waitqueue_head(&fpsensor_dev->wq_irq_return);
+     //wake_lock_init(&g_fpsensor->ttw_wl, WAKE_LOCK_SUSPEND, "fpsensor_ttw_wl");
++    fpsensor_dev->ttw_ws = wakeup_source_register(NULL, "fpsensor_ttw");
+     fpsensor_dev->device_available = 1;
+ #if FP_NOTIFY
+     fpsensor_dev->notifier.notifier_call = fpsensor_fb_notifier_callback;
+@@ -1016,6 +1021,8 @@ static int fpsensor_remove(struct platform_device *spi)
+ #endif
+     fpsensor_dev_cleanup(fpsensor_dev);
+     //wake_lock_destroy(&fpsensor_dev->ttw_wl);
++    wakeup_source_unregister(fpsensor_dev->ttw_ws);
++    fpsensor_dev->ttw_ws = NULL;
+ 	if(fpsensor_dev!=NULL){
+ 		//kfree(fpsensor_dev);
+ 		//fpsensor_dev = NULL;
+diff --git a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.h b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.h
+index 193a2d9..e4d5e29 100644
+--- a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.h
++++ b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.h
+@@ -74,6 +74,8 @@ typedef struct {
+     int irq;
+     int irq_gpio;
+     //struct wake_lock ttw_wl;
++    /* Kompakt: held while the HAL reads a finger that woke the phone. */
++    struct wakeup_source *ttw_ws;
+     wait_queue_head_t wq_irq_return;
+     int cancel;
+     struct pinctrl *pinctrl1;
+-- 
+2.43.0
+

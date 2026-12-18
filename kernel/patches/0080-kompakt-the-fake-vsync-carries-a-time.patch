@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:30:00 +0100
+Subject: [PATCH] kompakt: the fake vsync carries a time
+
+The Kompakt has no LCM; its e-ink panel has its own driver. So the
+display path's vsync wait always takes the fake branch, which slept 20 ms
+and returned without setting vsync_ts. The HWC passed t=0 on to
+SurfaceFlinger, which dropped every event after the first as a duplicate
+("Ignoring duplicate VSYNC event from HWC ... (t=0)", 36 a second, 46 % of
+the whole log) and, never getting a sample, kept hardware vsync on for as
+long as the screen was on. Each event also kicked the display idle
+manager.
+
+The fake branch now wakes on a 60 Hz grid, the rate the display reports,
+and reports the grid time (CLOCK_MONOTONIC, as the real path's
+dpmgr_signal_event). SurfaceFlinger learns the period from six samples and
+turns hardware vsync off, as on a phone with a panel. The sleep rounds up,
+so a call never wakes before the time it reports and no time repeats.
+
+---
+--- a/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/primary_display.c
+@@ -4523,6 +4523,9 @@
+ 	return 0;
+ }
+ 
++/* Kompakt: one frame of the 60 Hz the display reports, for the fake vsync */
++#define KOMPAKT_VSYNC_NS 16666667ULL
++
+ int primary_display_wait_for_vsync(void *config)
+ {
+ 	struct disp_session_vsync_config *c =
+@@ -4541,9 +4544,21 @@
+ #endif
+ 
+ 	if (!islcmconnected || !has_vsync) {
+-		//DISPCHECK("use fake vsync: lcm_connect=%d, has_vsync=%d\n",
+-		//	  islcmconnected, has_vsync);
+-		msleep(20);
++		/*
++		 * Kompakt: the e-ink panel is no LCM, so this is the only vsync.
++		 * Wake on a 60 Hz grid and report the grid time. Without a time
++		 * SurfaceFlinger dropped every event as a duplicate of t=0 and
++		 * kept hardware vsync on while the screen was on.
++		 */
++		u64 now = ktime_get_ns(), next;
++
++		next = now - now % KOMPAKT_VSYNC_NS + KOMPAKT_VSYNC_NS;
++		usleep_range((next - now + 999) / 1000,
++			     (next - now + 999) / 1000 + 200);
++		if (c) {
++			c->vsync_ts = next;
++			c->vsync_cnt++;
++		}
+ 		return 0;
+ 	}
+ 
