@@ -182,8 +182,8 @@ Boot 289, vendor 356 for Global and 356-usa for USA.
   touch driver wrote a line for every point of every touch. They are now at
   debug level, off by default, so the log keeps what matters for longer. Touch
   down and up are still logged. `kernel/patches/0075`, `0076`.
-- **The display stops waking the phone 36 times a second.** The Kompakt has
-  no LCD, so the display driver's vsync is a stand-in: it slept 20 ms and
+- **Display vsync fixed.** The Kompakt has no LCD, so the display driver's
+  vsync is a stand-in: it slept 20 ms and
   gave no time. Android threw each one away as a repeat and kept asking, 36
   times a second for as long as the screen was on, with a line in the log
   each time (46 % of all log lines) and a kick that kept the display hardware
