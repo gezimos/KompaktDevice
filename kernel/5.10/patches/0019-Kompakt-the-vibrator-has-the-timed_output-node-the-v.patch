@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 05:10:03 -0800
+Subject: [PATCH 19/21] Kompakt: the vibrator has the timed_output node the
+ vendor's HAL writes
+
+---
+ drivers/leds/regulator-vibrator.c | 68 +++++++++++++++++++++++++++++++
+ 1 file changed, 68 insertions(+)
+
+diff --git a/drivers/leds/regulator-vibrator.c b/drivers/leds/regulator-vibrator.c
+index 255e20c48..e403dc686 100644
+--- a/drivers/leds/regulator-vibrator.c
++++ b/drivers/leds/regulator-vibrator.c
+@@ -26,6 +26,8 @@
+ struct reg_vibr_config {
+ 	unsigned int min_volt;
+ 	unsigned int max_volt;
++	unsigned int min_ms;
++	unsigned int max_ms;
+ 	struct regulator *reg;
+ };
+ 
+@@ -36,6 +38,8 @@ struct reg_vibr {
+ 	struct workqueue_struct *vibr_queue;
+ 	struct work_struct vibr_work;
+ 	struct led_classdev vibr_cdev;
++	struct hrtimer timer;
++	struct device *timed_dev;
+ 	struct reg_vibr_config vibr_conf;
+ 	struct notifier_block oc_handle;
+ };
+@@ -75,6 +79,11 @@ static int mt_vibra_init_config(struct device *dev,
+ 		return ret;
+ 	}
+ 
++	vibr_conf->min_ms = 15;
++	vibr_conf->max_ms = 15000;
++	of_property_read_u32(dev->of_node, "min-limit", &vibr_conf->min_ms);
++	of_property_read_u32(dev->of_node, "max-limit", &vibr_conf->max_ms);
++
+ 	pr_info("vibr_conf %u-%u\n",
+ 		vibr_conf->min_volt, vibr_conf->max_volt);
+ 
+@@ -133,6 +142,50 @@ static void update_vibrator(struct work_struct *work)
+ 		vibr_enable(vibr);
+ }
+ 
++static enum hrtimer_restart vibr_timeout(struct hrtimer *t)
++{
++	struct reg_vibr *vibr = container_of(t, struct reg_vibr, timer);
++
++	atomic_set(&vibr->vibr_state, 0);
++	queue_work(vibr->vibr_queue, &vibr->vibr_work);
++	return HRTIMER_NORESTART;
++}
++
++/* The vendor's vibrator HAL writes milliseconds to /sys/class/timed_output/vibrator/enable, a class mainline dropped */
++static ssize_t enable_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct reg_vibr *vibr = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%lld\n", hrtimer_active(&vibr->timer) ?
++			  ktime_to_ms(hrtimer_get_remaining(&vibr->timer)) : 0);
++}
++
++static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	struct reg_vibr *vibr = dev_get_drvdata(dev);
++	unsigned int ms;
++
++	if (kstrtouint(buf, 0, &ms))
++		return -EINVAL;
++	hrtimer_cancel(&vibr->timer);
++	if (!ms || atomic_read(&vibr->vibr_shutdown)) {
++		atomic_set(&vibr->vibr_state, 0);
++	} else {
++		atomic_set(&vibr->vibr_state, 1);
++		hrtimer_start(&vibr->timer, ms_to_ktime(clamp(ms, vibr->vibr_conf.min_ms,
++							      vibr->vibr_conf.max_ms)),
++			      HRTIMER_MODE_REL);
++	}
++	queue_work(vibr->vibr_queue, &vibr->vibr_work);
++	return count;
++}
++static DEVICE_ATTR_RW(enable);
++
++static struct attribute *timed_output_attrs[] = { &dev_attr_enable.attr, NULL };
++ATTRIBUTE_GROUPS(timed_output);
++static struct class *timed_output_class;
++
+ static int regulator_vibrator_set(struct led_classdev *led_cdev, enum led_brightness value)
+ {
+ 	struct reg_vibr *vibr = container_of(led_cdev, struct reg_vibr, vibr_cdev);
+@@ -194,6 +247,8 @@ static int vib_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	INIT_WORK(&m_vibr->vibr_work, update_vibrator);
++	hrtimer_init(&m_vibr->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	m_vibr->timer.function = vibr_timeout;
+ 	atomic_set(&m_vibr->vibr_shutdown, 0);
+ 
+ 	if (regulator_is_enabled(m_vibr->vibr_conf.reg))
+@@ -216,6 +271,14 @@ static int vib_probe(struct platform_device *pdev)
+ 		goto err;
+ 	}
+ 
++	timed_output_class = class_create(THIS_MODULE, "timed_output");
++	if (!IS_ERR(timed_output_class)) {
++		m_vibr->timed_dev = device_create_with_groups(timed_output_class, &pdev->dev, 0, m_vibr,
++							      timed_output_groups, "vibrator");
++		if (IS_ERR(m_vibr->timed_dev))
++			m_vibr->timed_dev = NULL;
++	}
++
+ 	/* register oc notification for this regulator */
+ 	m_vibr->oc_handle.notifier_call = regulator_oc_event;
+ 	ret = devm_regulator_register_notifier(m_vibr->vibr_conf.reg,
+@@ -255,7 +318,12 @@ static int vib_remove(struct platform_device *pdev)
+ {
+ 	struct reg_vibr *vibr = platform_get_drvdata(pdev);
+ 
++	hrtimer_cancel(&vibr->timer);
+ 	cancel_work_sync(&vibr->vibr_work);
++	if (vibr->timed_dev) {
++		device_unregister(vibr->timed_dev);
++		class_destroy(timed_output_class);
++	}
+ 	devm_led_classdev_unregister(&pdev->dev, &vibr->vibr_cdev);
+ 
+ 	return 0;

@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 05:10:04 -0800
+Subject: [PATCH 20/21] Kompakt: the MT6370 MFD adopts the Type-C I2C client
+ the stock overlay declares at 0x4e
+
+---
+ drivers/mfd/mt6370.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/mfd/mt6370.c b/drivers/mfd/mt6370.c
+index 4453c443b..b9878b7c3 100644
+--- a/drivers/mfd/mt6370.c
++++ b/drivers/mfd/mt6370.c
+@@ -244,6 +244,16 @@ static int mt6370_probe(struct i2c_client *i2c)
+ 
+ 	usbc_i2c = devm_i2c_new_dummy_device(dev, i2c->adapter,
+ 					     MT6370_USBC_I2CADDR);
++	if (usbc_i2c == ERR_PTR(-EBUSY)) {	/* the stock overlay declares the 4.19 Type-C node at 0x4e */
++		char name[16];
++		struct device *old;
++
++		snprintf(name, sizeof(name), "%d-%04x", i2c->adapter->nr, MT6370_USBC_I2CADDR);
++		old = bus_find_device_by_name(&i2c_bus_type, NULL, name);
++		usbc_i2c = old ? i2c_verify_client(old) : NULL;
++		if (!usbc_i2c)
++			usbc_i2c = ERR_PTR(-EBUSY);
++	}
+ 	if (IS_ERR(usbc_i2c))
+ 		return dev_err_probe(dev, PTR_ERR(usbc_i2c),
+ 				     "Failed to register USBC I2C client\n");

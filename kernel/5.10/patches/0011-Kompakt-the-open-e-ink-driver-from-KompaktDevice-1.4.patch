@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 03:19:14 -0800
-Subject: [PATCH 11/13] Kompakt: the open e-ink driver from KompaktDevice 1.4,
+Subject: [PATCH 11/21] Kompakt: the open e-ink driver from KompaktDevice 1.4,
  on 5.10
 
 eink_loader as KompaktDevice v1.4's patches 0020-0079 leave it, with the

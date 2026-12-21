@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 03:05:25 -0800
-Subject: [PATCH 09/13] Kompakt: USB device only until the MT6370 Type-C chain
+Subject: [PATCH 09/21] Kompakt: USB device only until the MT6370 Type-C chain
  is ported
 
 ---

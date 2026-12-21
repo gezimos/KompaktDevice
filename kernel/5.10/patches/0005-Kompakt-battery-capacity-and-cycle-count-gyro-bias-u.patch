@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 15:23:10 -0800
-Subject: [PATCH 05/13] Kompakt: battery capacity and cycle count, gyro bias,
+Subject: [PATCH 05/21] Kompakt: battery capacity and cycle count, gyro bias,
  usb serial fix, NXP eSE
 
 ---
