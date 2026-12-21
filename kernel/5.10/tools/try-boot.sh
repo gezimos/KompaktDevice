@@ -5,7 +5,8 @@
 #   try-boot.sh <build out dir> <backup dir> --restore    put the backed up boot_b and dtbo_b back
 #
 # The test image is the phone's own boot_b with the kernel, the dtb and the three e-ink modules in
-# its ramdisk replaced and the boot modules added; header, offsets and command line stay Mudita's. Without --go it only
+# its ramdisk replaced and the boot modules added; header and offsets stay Mudita's, and the command line
+# after LK's grows the pstore console (LK's values come first, ours win); CMDLINE_EXTRA is appended. Without --go it only
 # builds the image. Writes go through mtkclient in BROM (fastboot refuses them while the bootloader
 # is locked): with the phone off, hold Volume-Up and Volume-Down and plug in USB. Only boot_b and
 # dtbo_b are written, and a backup of both must be in <backup dir>. After a test boot, --restore,
@@ -16,8 +17,10 @@ OUT=$(realpath "${1:?usage: try-boot.sh <build out dir> <backup dir> [--go|--res
 BAK=$(realpath "${2:?}")
 MODE=${3:-}
 # mtk_wdt: LK leaves the watchdog running (about 32 s), so it has to be fed from first stage on
+# isee: the Microtrust TEE, which keymaster and with it vold need. The rest: USB device mode, for adb
 BOOT_MODULES="mtk_wdt clk-common clk-mt6761 clkbuf mtk-scpsys mtk-scpsys-mt6761 pinctrl-mtk-v2
-    pinctrl-mt6761 mtk-pmic-wrap mt6397 mt6357-regulator mtk-dvfsrc-regulator mtk-mmc"
+    pinctrl-mt6761 mtk-pmic-wrap mt6397 mt6357-regulator mtk-dvfsrc-regulator mtk-mmc isee
+    i2c-mt65xx tcpc_mt6370 rt_pd_manager phy-mtk-tphy extcon-mtk-usb musb_hdrc musb_main mt6357-charger-type"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -57,7 +60,7 @@ mkbootimg --kernel "$OUT/arch/arm64/boot/Image.gz" --ramdisk "$W/ramdisk" \
     --kernel_offset 0x00080000 --ramdisk_offset 0x11b00000 \
     --tags_offset 0x07880000 --dtb_offset 0x07880000 \
     --os_version 12.0.0 --os_patch_level 2026-07 \
-    --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user" -o "$W/boot.img"
+    --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user ramoops.console_size=0xc0000 ${CMDLINE_EXTRA:-}" -o "$W/boot.img"
 avbtool add_hash_footer --image "$W/boot.img" --partition_name boot \
     --partition_size 33554432 --algorithm NONE
 [ "$(stat -c %s "$W/boot.img")" = 33554432 ] || fail "boot image size"
