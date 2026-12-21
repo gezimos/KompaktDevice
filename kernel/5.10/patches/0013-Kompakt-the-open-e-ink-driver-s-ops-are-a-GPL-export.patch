@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 03:27:56 -0800
+Subject: [PATCH 13/13] Kompakt: the open e-ink driver's ops are a GPL export,
+ as 5.10's symbol_get wants
+
+---
+ drivers/misc/mudita/eink_loader/kompakt_eink.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index e9eacd62e..a5003eebc 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -2285,7 +2285,7 @@ const struct kompakt_eink_ops *kompakt_eink_get_ops(void)
+     default: return NULL;
+     }
+ }
+-EXPORT_SYMBOL(kompakt_eink_get_ops);
++EXPORT_SYMBOL_GPL(kompakt_eink_get_ops);	/* 5.10: symbol_get takes GPL exports only */
+ 
+ /* ---------------------------------------------------------------- shadow */
+ 

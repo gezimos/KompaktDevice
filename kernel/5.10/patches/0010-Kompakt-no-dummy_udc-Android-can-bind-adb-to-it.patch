@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 03:05:25 -0800
-Subject: [PATCH 10/10] Kompakt: no dummy_udc, Android can bind adb to it
+Subject: [PATCH 10/13] Kompakt: no dummy_udc, Android can bind adb to it
 
 ---
  arch/arm64/configs/kompakt.config | 2 ++

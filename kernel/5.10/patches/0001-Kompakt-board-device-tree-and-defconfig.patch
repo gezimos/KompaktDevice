@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 14:23:21 -0800
-Subject: [PATCH 01/10] Kompakt board: device tree and defconfig
+Subject: [PATCH 01/13] Kompakt board: device tree and defconfig
 
 ---
  arch/arm64/boot/dts/Kompakt/cust.dtsi         | 352 ++++++++++
