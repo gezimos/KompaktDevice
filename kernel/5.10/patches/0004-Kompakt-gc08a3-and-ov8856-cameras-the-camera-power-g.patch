@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 15:23:10 -0800
-Subject: [PATCH 4/8] Kompakt: gc08a3 and ov8856 cameras, the camera power gate
+Subject: [PATCH 04/10] Kompakt: gc08a3 and ov8856 cameras, the camera power
+ gate
 
 ---
  .../misc/mediatek/cam_cal/src/isp3_m/Makefile |    1 +

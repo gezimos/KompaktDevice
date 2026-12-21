@@ -1,15 +1,16 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 00:40:30 -0800
-Subject: [PATCH 8/8] Kompakt: 5.10-only DT labels in the base dtb
+Subject: [PATCH 08/10] Kompakt: 5.10-only DT in the base dtb
 
 LK applies the dtbo to its own 4.19 dtb as well and panics in a loop when
 a label is missing there. Edit mtk_leds, disp_pwm, dsi0 and emicen in
-mt6761.dts, which only the kernel gets.
+mt6761.dts, which only the kernel gets, and set microtrust,real-drv,
+without which the 5.10 Microtrust driver leaves the TEE down.
 ---
  arch/arm64/boot/dts/mediatek/Kompakt.dts | 32 ------------------------
- arch/arm64/boot/dts/mediatek/mt6761.dts  | 26 +++++++++++++++++++
- 2 files changed, 26 insertions(+), 32 deletions(-)
+ arch/arm64/boot/dts/mediatek/mt6761.dts  | 31 +++++++++++++++++++++++
+ 2 files changed, 31 insertions(+), 32 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
 index cb1c5effb..d83ecc8e6 100644
@@ -109,10 +110,10 @@ index cb1c5effb..d83ecc8e6 100644
  &charger {
  	wireless-gpios = <&pio 4 GPIO_ACTIVE_LOW>;
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 10d4998d5..a07de4109 100644
+index 10d4998d5..187192459 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
-@@ -4268,3 +4268,29 @@ &mtk_charger_type {
+@@ -4268,3 +4268,34 @@ &mtk_charger_type {
  &mt6370 {
  	interrupts = <11 IRQ_TYPE_LEVEL_LOW 11 0>; /*mt6370-irq gpio is gpio 11 for mt6761*/
  };
@@ -141,4 +142,9 @@ index 10d4998d5..a07de4109 100644
 +	ch_cnt = <1>;
 +	rk_cnt = <2>;
 +	rk_size = /bits/ 64 <0x80000000 0x40000000>;
++};
++
++/* The 5.10 Microtrust driver starts the TEE only with this; newer LKs add it, this phone's does not */
++&utos {
++	microtrust,real-drv = <1>;
 +};

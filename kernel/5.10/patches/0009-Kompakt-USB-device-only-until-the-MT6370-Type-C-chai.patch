@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 03:05:25 -0800
+Subject: [PATCH 09/10] Kompakt: USB device only until the MT6370 Type-C chain
+ is ported
+
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 187192459..3ddcfa266 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -4299,3 +4299,8 @@ &emicen {
+ &utos {
+ 	microtrust,real-drv = <1>;
+ };
++
++/* Device only until the MT6370 Type-C chain is wired up: without it nothing sets the USB role */
++&usb {
++	dr_mode = "peripheral";
++};
