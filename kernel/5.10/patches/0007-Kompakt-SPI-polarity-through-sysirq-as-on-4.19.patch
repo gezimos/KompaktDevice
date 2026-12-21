@@ -1,0 +1,843 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:48:47 -0800
+Subject: [PATCH 7/8] Kompakt: SPI polarity through sysirq, as on 4.19
+
+MediaTek's 5.10 DT puts every SPI on the GIC as level high and nothing in
+this tree writes the polarity registers. This phone's preloader, ATF and
+LK do not either, and 4.19 set 92 of the 117 SPIs to active low through
+sysirq. Route them through sysirq again with 4.19's types.
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts       | 201 +++++++++---------
+ arch/arm64/configs/kompakt.config             |   2 +
+ drivers/irqchip/irq-mtk-sysirq.c              |   4 +-
+ .../misc/mediatek/spm/common_v0/mtk_spm_irq.c |   8 +-
+ 4 files changed, 110 insertions(+), 105 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 588840f86..10d4998d5 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -22,7 +22,8 @@
+ / {
+ 	model = "MT6761";
+ 	compatible = "mediatek,MT6761";
+-	interrupt-parent = <&gic>;
++	/* as on 4.19 the kernel sets each SPI's polarity: this phone's ATF and LK do not */
++	interrupt-parent = <&sysirq>;
+ 	#address-cells = <2>;
+ 	#size-cells = <2>;
+ 
+@@ -246,14 +247,14 @@ disp_mutex0: disp_mutex0@14001000 {
+ 			compatible = "mediatek,disp_mutex0",
+ 					"mediatek,mt6761-disp-mutex";
+ 			reg = <0 0x14001000 0 0x1000>;
+-			interrupts = <GIC_SPI 154 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 154 IRQ_TYPE_LEVEL_LOW 0>;
+ 		};
+ 
+ 		disp_ovl0: disp_ovl0@1400b000 {
+ 			compatible = "mediatek,disp_ovl0",
+ 					"mediatek,mt6761-disp-ovl";
+ 			reg = <0 0x1400b000 0 0x1000>;
+-			interrupts = <GIC_SPI 161 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 161 IRQ_TYPE_LEVEL_LOW 0>;
+ 			mediatek,larb = <&smi_larb0>;
+ 			mediatek,smi-id = <0>;
+ 			dma-ranges = <0x0 0x0 0x0 0x0 0x4 0x0>;
+@@ -275,7 +276,7 @@ disp_ovl0_2l: disp_ovl0_2l@1400c000 {
+ 			compatible = "mediatek,disp_ovl0_2l",
+ 					"mediatek,mt6761-disp-ovl";
+ 			reg = <0 0x1400c000 0 0x1000>;
+-			interrupts = <GIC_SPI 173 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 173 IRQ_TYPE_LEVEL_LOW 0>;
+ 			mediatek,larb = <&smi_larb0>;
+ 			mediatek,smi-id = <0>;
+ 			dma-ranges = <0x0 0x0 0x0 0x0 0x4 0x0>;
+@@ -297,7 +298,7 @@ disp_rsz0: disp_rsz0@14015000 {
+ 			compatible = "mediatek,disp_rsz0",
+ 				"mediatek,mt6761-disp-rsz";
+ 			reg = <0 0x14015000 0 0x1000>;
+-			interrupts = <GIC_SPI 220 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 220 IRQ_TYPE_LEVEL_LOW 0>;
+ 			clocks = <&mmsys_config CLK_MM_DISP_RSZ0>;
+ 		};
+ 
+@@ -305,7 +306,7 @@ disp_rdma0: disp_rdma0@1400d000 {
+ 			compatible = "mediatek,disp_rdma0",
+ 				"mediatek,mt6761-disp-rdma";
+ 			reg = <0 0x1400d000 0 0x1000>;
+-			interrupts = <GIC_SPI 162 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 162 IRQ_TYPE_LEVEL_LOW 0>;
+ 			mediatek,larb = <&smi_larb0>;
+ 			mediatek,smi-id = <0>;
+ 			dma-ranges = <0x0 0x0 0x0 0x0 0x4 0x0>;
+@@ -324,7 +325,7 @@ disp_color0: disp_color0@1400f000 {
+ 			compatible = "mediatek,disp_color0",
+ 				"mediatek,mt6761-disp-color";
+ 			reg = <0 0x1400f000 0 0x1000>;
+-			interrupts = <GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 164 IRQ_TYPE_LEVEL_LOW 0>;
+ 			clocks = <&mmsys_config CLK_MM_DISP_COLOR0>;
+ 		};
+ 
+@@ -332,7 +333,7 @@ disp_ccorr0: disp_ccorr0@14010000 {
+ 			compatible = "mediatek,disp_ccorr0",
+ 				"mediatek,mt6761-disp-ccorr";
+ 			reg = <0 0x14010000 0 0x1000>;
+-			interrupts = <GIC_SPI 165 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 165 IRQ_TYPE_LEVEL_LOW 0>;
+ 			clocks = <&mmsys_config CLK_MM_DISP_CCORR0>;
+ 			ccorr_bit = <12>;
+ 			ccorr_num_per_pipe = <1>;
+@@ -344,7 +345,7 @@ disp_aal0: disp_aal0@14011000 {
+ 			compatible = "mediatek,disp_aal0",
+ 				"mediatek,mt6761-disp-aal";
+ 			reg = <0 0x14011000 0 0x1000>;
+-			interrupts = <GIC_SPI 166 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 166 IRQ_TYPE_LEVEL_LOW 0>;
+ 			clocks = <&mmsys_config CLK_MM_DISP_AAL0>;
+ 			mtk_aal_support = <1>;
+ 			mtk_dre30_support = <0>;
+@@ -354,7 +355,7 @@ disp_gamma0: disp_gamma0@14012000 {
+ 			compatible = "mediatek,disp_gamma0",
+ 				"mediatek,mt6761-disp-gamma";
+ 			reg = <0 0x14012000 0 0x1000>;
+-			interrupts = <GIC_SPI 167 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 167 IRQ_TYPE_LEVEL_LOW 0>;
+ 			clocks = <&mmsys_config CLK_MM_DISP_GAMMA0>;
+ 			gamma_data_mode = <0>;
+ 			color_protect_red = <0>;
+@@ -369,7 +370,7 @@ disp_dither0: disp_dither0@14013000 {
+ 			compatible = "mediatek,disp_dither0",
+ 				"mediatek,mt6761-disp-dither";
+ 			reg = <0 0x14013000 0 0x1000>;
+-			interrupts = <GIC_SPI 168 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 168 IRQ_TYPE_LEVEL_LOW 0>;
+ 			clocks = <&mmsys_config CLK_MM_DISP_DITHER0>;
+ 			pure_clr_det = <0>;
+ 			pure_clr_num = <7>;
+@@ -400,7 +401,7 @@ dsi0: dsi@14014000 {
+ 			compatible = "mediatek,dsi0",
+ 					"mediatek,mt6761-dsi";
+ 			reg = <0 0x14014000 0 0x1000>;
+-			interrupts = <GIC_SPI 169 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 169 IRQ_TYPE_LEVEL_LOW 0>;
+ 			clocks = <&mmsys_config CLK_MM_DSI0>,
+ 				<&mmsys_config CLK_MM_DIG_DSI>,
+ 				<&mipi_tx_config0>;
+@@ -418,7 +419,7 @@ disp_wdma0: disp_wdma0@1400e000 {
+ 			compatible = "mediatek,disp_wdma0",
+ 					"mediatek,mt6761-disp-wdma";
+ 			reg = <0 0x1400e000 0 0x1000>;
+-			interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_LOW 0>;
+ 			dma-ranges = <0x0 0x0 0x0 0x0 0x4 0x0>;
+ 			clocks = <&mmsys_config CLK_MM_DISP_WDMA0>;
+ 			mediatek,larb = <&smi_larb0>;
+@@ -768,7 +769,7 @@ ppi_cluster0: interrupt-partition-0 {
+ 	sysirq: intpol-controller@10200a80 {
+ 		compatible = "mediatek,mt6577-sysirq";
+ 		interrupt-controller;
+-		#interrupt-cells = <3>;
++		#interrupt-cells = <4>;
+ 		interrupt-parent = <&gic>;
+ 		reg = <0 0x10200a80 0 0x50>;
+ 	};
+@@ -934,7 +935,7 @@ sleep: sleep@10006000 {
+ 		pmic = <&main_pmic>;
+ 		mediatek,pwrap-regmap = <&pwrap>;
+ 		reg = <0 0x10006000 0 0x1000>;
+-		interrupts = <GIC_SPI 125 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 125 IRQ_TYPE_LEVEL_LOW 0>;
+ 		wakeup-source = <&keypad 0 (1 << 2)>,
+ 				<&consys 1 (1 << 5)>,
+ 				<&mddriver 3 (1 << 25)>;
+@@ -1058,7 +1059,7 @@ ulposc1: ulposc1 {
+ 	hacc@1000a000 {
+ 		compatible = "mediatek,hacc";
+ 		reg = <0 0x1000a000 0 0x1000>;
+-		interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	eint: apirq@1000b000 {
+@@ -1238,7 +1239,7 @@ sleep_reg_md@1000f000 {
+ 	keypad: kp@10010000 {
+ 		compatible = "mediatek,kp";
+ 		reg = <0 0x10010000 0 0x1000>;
+-		interrupts = <GIC_SPI 124 IRQ_TYPE_EDGE_RISING 0>;
++		interrupts = <GIC_SPI 124 IRQ_TYPE_EDGE_FALLING 0>;
+ 		mediatek,key-debounce-ms = <1024>;
+ 		mediatek,hw-map-num = <72>;
+ 		mediatek,hw-init-map = <114 0 0 0 0 0 0 0 0 0 0 0 0
+@@ -1442,7 +1443,7 @@ sys_cirq@10204000 {
+ 		reg = <0 0x10204000 0 0x1000>;
+ 		mediatek,cirq_num = <209>;
+ 		mediatek,spi_start_offset = <16>;
+-		interrupts = <GIC_SPI 224 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 224 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mcucfg@10200000 {
+@@ -1454,7 +1455,7 @@ mcucfg@10200000 {
+ 	mcucfg@10200200 {
+ 		compatible = "mediatek,mcucfg";
+ 		reg = <0 0x10200200 0 0x200>;
+-		interrupts = <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 1 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mcucfg@10200400 {
+@@ -1478,31 +1479,31 @@ mcucfg@10200800 {
+ 	mcucfg@10200a00 {
+ 		compatible = "mediatek,mcucfg";
+ 		reg = <0 0x10200a00 0 0x300>;
+-		interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mcucfg@10200f00 {
+ 		compatible = "mediatek,mcucfg";
+ 		reg = <0 0x10200f00 0 0x100>;
+-		interrupts = <GIC_SPI 6 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 6 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mcucfg@10201000 {
+ 		compatible = "mediatek,mcucfg";
+ 		reg = <0 0x10201000 0 0x1000>;
+-		interrupts = <GIC_SPI 7 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 7 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mcucfg@10202000 {
+ 		compatible = "mediatek,mcucfg";
+ 		reg = <0 0x10202000 0 0x1000>;
+-		interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mcucfg@10203000 {
+ 		compatible = "mediatek,mcucfg";
+ 		reg = <0 0x10203000 0 0x1000>;
+-		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mcucfg_mp0_counter@10200000 {
+@@ -1515,7 +1516,7 @@ iommu: m4u@10205000 {
+ 		compatible = "mediatek,mt6761-m4u";
+ 		reg = <0 0x10205000 0 0x1000>;
+ 		mediatek,larbs = <&smi_larb0 &smi_larb1 &smi_larb2>;
+-		interrupts = <GIC_SPI 102 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 102 IRQ_TYPE_LEVEL_LOW 0>;
+ 		#iommu-cells = <1>;
+ 	};
+ 
+@@ -1541,7 +1542,7 @@ iommu_test {
+ 	devapc@10207000 {
+ 		compatible = "mediatek,devapc";
+ 		reg = <0 0x10207000 0 0x1000>;
+-		interrupts = <GIC_SPI 86 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 86 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_DEVICE_APC>;
+ 		clock-names = "devapc-infra-clock";
+ 	};
+@@ -1558,13 +1559,13 @@ bus_dbg@10208000 {
+ 		reg = <0 0x10208000 0 0x1000>,
+ 			<0 0x10001000 0 0x1000>;
+ 		mediatek,bus_dbg_con_offset = <0x2fc>;
+-		interrupts = <GIC_SPI 85 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 85 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	ap_ccif0@10209000 {
+ 		compatible = "mediatek,ap_ccif0";
+ 		reg = <0 0x10209000 0 0x1000>;
+-		interrupts = <GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 92 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	md_ccif0@1020a000 {
+@@ -1575,7 +1576,7 @@ md_ccif0@1020a000 {
+ 	ap_ccif1@1020b000 {
+ 		compatible = "mediatek,ap_ccif1";
+ 		reg = <0 0x1020b000 0 0x1000>;
+-		interrupts = <GIC_SPI 94 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 94 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	md_ccif1@1020c000 {
+@@ -1596,7 +1597,7 @@ infracfg@1020e000 {
+ 	trng@1020f000 {
+ 		compatible = "mediatek,trng";
+ 		reg = <0 0x1020f000 0 0x1000>;
+-		interrupts = <GIC_SPI 105 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 105 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	dxcc_sec@10210000 {
+@@ -1615,9 +1616,9 @@ cqdma-controller@10212000 {
+ 		reg = <0 0x10212000 0 0x80>,
+ 			<0 0x10212080 0 0x80>,
+ 			<0 0x10212100 0 0x68>;
+-		interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL_HIGH 0>,
+-				<GIC_SPI 58 IRQ_TYPE_LEVEL_HIGH 0>,
+-				<GIC_SPI 59 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL_LOW 0>,
++				<GIC_SPI 58 IRQ_TYPE_LEVEL_LOW 0>,
++				<GIC_SPI 59 IRQ_TYPE_LEVEL_LOW 0>;
+ 		/* clocks = <&infracfg_ao CLK_IFR_CQ_DMA>; */
+ 		/* clock-names = "cqdma"; */
+ 		dma-channel-mask = <63>;
+@@ -1688,8 +1689,8 @@ ccifdriver:ccifdriver@10209000 {
+ 			<0 0x1020a000 0 0x1000>; /*MD_CCIF_BASE*/
+ 		mediatek,sram_size = <512>;
+ 		/*CCIF0 174/206, CCIF0 175/207*/
+-		interrupts = <GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH 0>,
+-					<GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 92 IRQ_TYPE_LEVEL_LOW 0>,
++					<GIC_SPI 93 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_CCIF_AP>,
+ 			<&infracfg_ao CLK_IFR_CCIF_MD>,
+ 			<&infracfg_ao CLK_IFR_CCIF1_AP>,
+@@ -1728,9 +1729,9 @@ mddriver:mddriver {
+ 		/* srclken_o1 set value |= 1<<21 */
+ 		mediatek,srclken_o1 = <0>;
+ 		/* DTS/GIC_ID: MDWDT 205/107; CCIF0 92/128; CCIF0 93/129 */
+-		interrupts = <GIC_SPI 205 IRQ_TYPE_EDGE_RISING 0>,
+-				<GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH 0>,
+-				<GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 205 IRQ_TYPE_EDGE_FALLING 0>,
++				<GIC_SPI 92 IRQ_TYPE_LEVEL_LOW 0>,
++				<GIC_SPI 93 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&scpsys_clk SCP_SYS_MD1>;
+ 		clock-names = "scp-sys-md1-main";
+ 		ccci-infracfg = <&infracfg_ao>;
+@@ -1858,7 +1859,7 @@ emimpu@10226000 {
+ 				"mediatek,common-emimpu";
+ 		reg = <0 0x10226000 0 0x1000>;
+ 		mediatek,emi-reg = <&emicen>;
+-		interrupts = <GIC_SPI 88 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 88 IRQ_TYPE_LEVEL_LOW 0>;
+ 		region_cnt = <32>;
+ 		domain_cnt = <16>;
+ 		addr_align = <16>;
+@@ -1878,7 +1879,7 @@ emimpu@10226000 {
+ 	gce: gce@10238000 {
+ 		compatible = "mediatek,mdp", "syscon";
+ 		reg = <0 0x10238000 0 0x4000>;
+-		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_LOW 0>;
+ 		mdpsys_config = <&mdpsys_config>;
+ 		mmsys_config = <&mmsys_config>;
+ 		mdp_rdma0 = <&mdp_rdma0>;
+@@ -2035,7 +2036,7 @@ &mmqos SLAVE_COMMON(0)>,
+ 	gce_mbox: gce_mbox@10238000 {
+ 		compatible = "mediatek,mt6761-gce";
+ 		reg = <0 0x10238000 0 0x4000>;
+-		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_LOW 0>;
+ 		#mbox-cells = <3>;
+ 		#gce-event-cells = <1>;
+ 		#gce-subsys-cells = <2>;
+@@ -2071,7 +2072,7 @@ cmdq-test {
+ 	gce_mbox_svp: gce_mbox_svp@10238000 {
+ 		compatible = "mediatek,mailbox-gce-sec";
+ 		reg = <0 0x10238000 0 0x4000>;
+-		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_LOW 0>;
+ 		#mbox-cells = <3>;
+ 		clocks = <&infracfg_ao CLK_IFR_GCE>,
+ 			<&infracfg_ao CLK_IFR_GCE_26M>;
+@@ -2081,7 +2082,7 @@ gce_mbox_svp: gce_mbox_svp@10238000 {
+ 	ap_ccif2@1023c000 {
+ 		compatible = "mediatek,ap_ccif2";
+ 		reg = <0 0x1023c000 0 0x1000>;
+-		interrupts = <GIC_SPI 87 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 87 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	md_ccif2@1023d000 {
+@@ -2092,7 +2093,7 @@ md_ccif2@1023d000 {
+ 	ap_ccif3@1023e000 {
+ 		compatible = "mediatek,ap_ccif3";
+ 		reg = <0 0x1023e000 0 0x1000>;
+-		interrupts = <GIC_SPI 90 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 90 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	md_ccif3@1023f000 {
+@@ -2229,7 +2230,7 @@ dbg_funnel@0d040000 {
+ 	dbg_dem@0d0a0000 {
+ 		compatible = "mediatek,dbg_dem";
+ 		reg = <0 0x0d0a0000 0 0x10000>;
+-		interrupts = <GIC_SPI 84 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 84 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	dbg_mdsys1@0d0c0000 {
+@@ -2410,13 +2411,13 @@ dbg_apmcu_mp1@0db40000 {
+ 	ap_dma@11000000 {
+ 		compatible = "mediatek,ap_dma";
+ 		reg = <0 0x11000000 0 0x1000>;
+-		interrupts = <GIC_SPI 41 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 41 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	auxadc: auxadc@11001000 {
+ 		compatible = "mediatek,mt6765-auxadc";
+ 		reg = <0 0x11001000 0 0x1000>;
+-		interrupts = <GIC_SPI 20 IRQ_TYPE_EDGE_RISING 0>;
++		interrupts = <GIC_SPI 20 IRQ_TYPE_EDGE_FALLING 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_AUXADC>;
+ 		clock-names = "main";
+ 		#io-channel-cells = <1>;
+@@ -2440,10 +2441,10 @@ apdma: dma-controller@11000580 {
+ 		      <0 0x11000700 0 0x80>,
+ 		      <0 0x11000780 0 0x80>,
+ 		      <0 0x11000800 0 0x80>;
+-		interrupts = <GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH 0>,
+-			     <GIC_SPI 54 IRQ_TYPE_LEVEL_HIGH 0>,
+-			     <GIC_SPI 55 IRQ_TYPE_LEVEL_HIGH 0>,
+-			     <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 53 IRQ_TYPE_LEVEL_LOW 0>,
++			     <GIC_SPI 54 IRQ_TYPE_LEVEL_LOW 0>,
++			     <GIC_SPI 55 IRQ_TYPE_LEVEL_LOW 0>,
++			     <GIC_SPI 60 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "apdma";
+ 		dma-requests = <4>;
+@@ -2454,7 +2455,7 @@ uart0: serial@11020000 {
+ 		compatible = "mediatek,mt6761-uart",
+ 			     "mediatek,mt6577-uart";
+ 		reg = <0 0x11002000 0 0x1000>;
+-		interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&clk26m>, <&infracfg_ao CLK_IFR_UART0>;
+ 		clock-names = "baud", "bus";
+ 		dmas = <&apdma 0 &apdma 1>;
+@@ -2465,7 +2466,7 @@ uart1: serial@11030000 {
+ 		compatible = "mediatek,mt6761-uart",
+ 			     "mediatek,mt6577-uart";
+ 		reg = <0 0x11003000 0 0x1000>;
+-		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&clk26m>, <&infracfg_ao CLK_IFR_UART1>;
+ 		clock-names = "baud", "bus";
+ 		dmas = <&apdma 2 &apdma 3>;
+@@ -2475,7 +2476,7 @@ uart1: serial@11030000 {
+ 	pwm: pwm@11006000 {
+ 		compatible = "mediatek,pwm";
+ 		reg = <0 0x11006000 0 0x1000>;
+-		interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_PWM1>,
+ 				<&infracfg_ao CLK_IFR_PWM2>,
+ 				<&infracfg_ao CLK_IFR_PWM3>,
+@@ -2510,7 +2511,7 @@ i2c0: i2c0@11007000 {
+ 		compatible = "mediatek,mt6761-i2c";
+ 		reg = <0 0x11007000 0 0x1000>,
+ 			<0 0x11000080 0 0x80>;
+-		interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_I2C_AP>,
+ 			<&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "main", "dma";
+@@ -2521,7 +2522,7 @@ i2c1: i2c1@11008000 {
+ 		compatible = "mediatek,mt6761-i2c";
+ 		reg = <0 0x11008000 0 0x1000>,
+ 			<0 0x11000100 0 0x80>;
+-		interrupts = <GIC_SPI 29 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 29 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_I2C_AP>,
+ 			<&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "main", "dma";
+@@ -2532,7 +2533,7 @@ i2c2: i2c2@11009000 {
+ 		compatible = "mediatek,mt6761-i2c";
+ 		reg = <0 0x11009000 0 0x1000>,
+ 			<0 0x11000180 0 0x180>;
+-		interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_I2C_AP>,
+ 			<&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "main", "dma";
+@@ -2543,7 +2544,7 @@ i2c3: i2c3@1100f000 {
+ 		compatible = "mediatek,mt6761-i2c";
+ 		reg = <0 0x1100f000 0 0x1000>,
+ 			<0 0x11000300 0 0x100>;
+-		interrupts = <GIC_SPI 31 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 31 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_I2C_AP>,
+ 			<&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "main", "dma";
+@@ -2554,7 +2555,7 @@ i2c4: i2c4@11011000 {
+ 		compatible = "mediatek,mt6761-i2c";
+ 		reg = <0 0x11011000 0 0x1000>,
+ 			<0 0x11000400 0 0x180>;
+-		interrupts = <GIC_SPI 32 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 32 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_I2C_AP>,
+ 			<&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "main", "dma";
+@@ -2565,7 +2566,7 @@ i2c5: i2c5@11016000 {
+ 		compatible = "mediatek,mt6761-i2c";
+ 		reg = <0 0x11016000 0 0x1000>,
+ 			<0 0x11000580 0 0x80>;
+-		interrupts = <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 74 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_I2C_AP>,
+ 			<&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "main", "dma";
+@@ -2576,7 +2577,7 @@ i2c6: i2c6@1100d000 {
+ 		compatible = "mediatek,mt6761-i2c";
+ 		reg = <0 0x1100d000 0 0x1000>,
+ 			<0 0x11000600 0 0x80>;
+-		interrupts = <GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 75 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_I2C_AP>,
+ 			<&infracfg_ao CLK_IFR_AP_DMA>;
+ 		clock-names = "main", "dma";
+@@ -2590,7 +2591,7 @@ spi0: spi0@1100a000 {
+ 		compatible = "mediatek,mt6765-spi";
+ 		mediatek,pad-select = <0>;
+ 		reg = <0 0x1100a000 0 0x1000>;
+-		interrupts = <GIC_SPI 62 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 62 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
+ 				<&topckgen CLK_TOP_SPI_SEL>,
+ 				<&infracfg_ao CLK_IFR_SPI0>;
+@@ -2600,7 +2601,7 @@ spi0: spi0@1100a000 {
+ 	therm_ctrl@1100b000 {
+ 		compatible = "mediatek,therm_ctrl";
+ 		reg = <0 0x1100b000 0 0x1000>;
+-		interrupts = <GIC_SPI 22 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 22 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_THERM>, <&infracfg_ao CLK_IFR_AUXADC>;
+ 		clock-names = "therm-main", "auxadc-main";
+ 		nvmem = <&efuse>;
+@@ -2632,7 +2633,7 @@ tboard_thermistor3: thermal-sensor3 {
+ 	eem_fsm@1100b000 {
+ 		compatible = "mediatek,eem_fsm";
+ 		reg = <0 0x1100b000 0 0x1000>;
+-		interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_LOW 0>;
+ 		nvmem = <&efuse>;
+ 		nvmem-names = "mtk_efuse";
+ 		nvmem-cells = <&efuse_segment>;
+@@ -2648,11 +2649,11 @@ btif@1100c000 {
+ 			/*btif rx dma base*/
+ 		    <0 0x11000900 0 0x80>;
+ 			/*btif irq, IRQS_Sync ID, btif_irq_b*/
+-		interrupts = <GIC_SPI 56 IRQ_TYPE_LEVEL_HIGH 0>,
++		interrupts = <GIC_SPI 56 IRQ_TYPE_LEVEL_LOW 0>,
+ 			/*btif tx dma irq*/
+-			   <GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH 0>,
++			   <GIC_SPI 76 IRQ_TYPE_LEVEL_LOW 0>,
+ 			/*btif rx dma irq*/
+-			   <GIC_SPI 77 IRQ_TYPE_LEVEL_HIGH 0>;
++			   <GIC_SPI 77 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_BTIF>,
+ 			/*btif clock*/
+ 		       <&infracfg_ao CLK_IFR_AP_DMA>;
+@@ -2685,9 +2686,9 @@ consys: consys@18002000 {
+ 			/*CONN_HIF_PDMA_BASE */
+ 		    <0 0x18004000 0 0x1000>;
+ 			/*BGF_EINT conn2ap_btif_wakeup_out_b*/
+-		interrupts = <GIC_SPI 211 IRQ_TYPE_LEVEL_HIGH 0>,
++		interrupts = <GIC_SPI 211 IRQ_TYPE_LEVEL_LOW 0>,
+ 			/*WDT_EINT conn_wdt_irq_b*/
+-			   <GIC_SPI 213 IRQ_TYPE_LEVEL_HIGH 0>,
++			   <GIC_SPI 213 IRQ_TYPE_LEVEL_LOW 0>,
+ 			/*conn2ap_sw_irq*/
+ 			   <GIC_SPI 214 IRQ_TYPE_EDGE_RISING 0>;
+ 		power-domains = <&scpsys MT6761_POWER_DOMAIN_CONN>;
+@@ -2698,7 +2699,7 @@ consys: consys@18002000 {
+ 	wifi: wifi@18000000 {
+ 		compatible = "mediatek,wifi";
+ 		reg = <0 0x18000000 0 0x100000>;
+-		interrupts = <GIC_SPI 212 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 212 IRQ_TYPE_LEVEL_LOW 0>;
+ 		memory-region = <&wifi_mem>;
+ 	};
+ 
+@@ -2711,7 +2712,7 @@ spi1: spi1@11010000 {
+ 		compatible = "mediatek,mt6765-spi";
+ 		mediatek,pad-select = <0>;
+ 		reg = <0 0x11010000 0 0x1000>;
+-		interrupts = <GIC_SPI 66 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 66 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
+ 				<&topckgen CLK_TOP_SPI_SEL>,
+ 				<&infracfg_ao CLK_IFR_SPI1>;
+@@ -2722,7 +2723,7 @@ spi2: spi2@11012000 {
+ 		compatible = "mediatek,mt6765-spi";
+ 		mediatek,pad-select = <0>;
+ 		reg = <0 0x11012000 0 0x1000>;
+-		interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
+ 				<&topckgen CLK_TOP_SPI_SEL>,
+ 				<&infracfg_ao CLK_IFR_SPI2>;
+@@ -2733,7 +2734,7 @@ spi3: spi3@11013000 {
+ 		compatible = "mediatek,mt6765-spi";
+ 		mediatek,pad-select = <0>;
+ 		reg = <0 0x11013000 0 0x1000>;
+-		interrupts = <GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 73 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
+ 				<&topckgen CLK_TOP_SPI_SEL>,
+ 				<&infracfg_ao CLK_IFR_SPI3>;
+@@ -2744,7 +2745,7 @@ spi4: spi4@11014000 {
+ 		compatible = "mediatek,mt6765-spi";
+ 		mediatek,pad-select = <0>;
+ 		reg = <0 0x11014000 0 0x1000>;
+-		interrupts = <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 39 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
+ 				<&topckgen CLK_TOP_SPI_SEL>,
+ 				<&infracfg_ao CLK_IFR_SPI4>;
+@@ -2755,7 +2756,7 @@ spi5: spi5@11015000 {
+ 		compatible = "mediatek,mt6765-spi";
+ 		mediatek,pad-select = <0>;
+ 		reg = <0 0x11015000 0 0x1000>;
+-		interrupts = <GIC_SPI 40 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 40 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
+ 				<&topckgen CLK_TOP_SPI_SEL>,
+ 				<&infracfg_ao CLK_IFR_SPI5>;
+@@ -2781,7 +2782,7 @@ usb: usb0@11200000 {
+ 		compatible = "mediatek,mt6761-usb20";
+ 		reg = <0 0x11200000 0 0x10000>,
+ 		      <0 0x11cc0000 0 0x10000>;
+-		interrupts = <GIC_SPI 17 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 17 IRQ_TYPE_LEVEL_LOW 0>;
+ 		mode = <2>;
+ 		multipoint = <1>;
+ 		num_eps = <16>;
+@@ -2845,7 +2846,7 @@ mmc0: mmc@11230000 {
+ 		compatible = "mediatek,mt6761-mmc";
+ 		reg = <0 0x11230000 0 0x10000>,
+ 		<0 0x11cd0000 0 0x1000>;
+-		interrupts = <GIC_SPI 23 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 23 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_MSDC0_SRC>,
+ 			<&infracfg_ao CLK_IFR_MSDC0>,
+ 			<&infracfg_ao CLK_IFR_FAES_FDE>;
+@@ -2863,7 +2864,7 @@ mmc1: mmc@11240000 {
+ 		compatible = "mediatek,mt6761-mmc";
+ 		reg = <0 0x11240000 0 0x10000>,
+ 			<0 0x11c90000 0 0x1000>;
+-		interrupts = <GIC_SPI 24 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 24 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&infracfg_ao CLK_IFR_MSDC1_SRC>,
+ 			<&infracfg_ao CLK_IFR_MSDC1>;
+ 		clock-names = "source", "hclk";
+@@ -2898,14 +2899,14 @@ audclk: audclk@11220000 {
+ 	audio: audio@11220000 {
+ 		compatible = "mediatek,audio", "syscon";
+ 		reg = <0 0x11220000 0 0x1000>;
+-		/* interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH 0>; */
++		/* interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_LOW 0>; */
+ 		mediatek,btcvsd_snd = <&btcvsd_snd>;
+ 	};
+ 
+ 	audgpio: mt_soc_dl1_pcm@11220000 {
+ 		compatible = "mediatek,mt_soc_pcm_dl1";
+ 		reg = <0 0x11220000 0 0x1000>;
+-		interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&audclk CLK_AUDIO_AFE>,
+ 			<&audclk CLK_AUDIO_DAC>,
+ 			<&audclk CLK_AUDIO_DAC_PREDIS>,
+@@ -2952,7 +2953,7 @@ btcvsd_snd: mtk-btcvsd-snd@18050000 {
+ 		compatible = "mediatek,mtk-btcvsd-snd";
+ 		reg=<0 0x18050000 0 0x1000>, /*PKV_PHYSICAL_BASE*/
+ 		    <0 0x18080000 0 0x10000>; /*SRAM_BANK2*/
+-		interrupts = <GIC_SPI 210 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 210 IRQ_TYPE_LEVEL_LOW 0>;
+ 		mediatek,infracfg = <&infracfg_ao>;
+ 		/*INFRA MISC, conn_bt_cvsd_mask*/
+ 		/*cvsd_mcu_read, write, packet_indicator*/
+@@ -3043,7 +3044,7 @@ msdc0_pad_macro@11cd0000 {
+ 	mfg_clark: mfg_clark@13000000 {
+ 		compatible = "mediatek,clark";
+ 		reg = <0 0x13000000 0 0x80000>;
+-		interrupts = <GIC_SPI 203 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 203 IRQ_TYPE_LEVEL_LOW 0>;
+ 		interrupt-names = "RGX";
+ 		clock-frequency = <570000000>;
+ 		ged-supply = <&ged>;
+@@ -3092,7 +3093,7 @@ ged: ged {
+ 	mmsys_config: mmsys_config@14000000 {
+ 		compatible = "mediatek,mt6761-mmsys_config", "syscon";
+ 		reg = <0 0x14000000 0 0x1000>;
+-		interrupts = <GIC_SPI 171 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 171 IRQ_TYPE_LEVEL_LOW 0>;
+ 		#clock-cells = <1>;
+ 	};
+ 
+@@ -3214,7 +3215,7 @@ smi_larb0: smi_larb0@14003000 {
+ 	mdp_rdma0: mdp_rdma0@14004000 {
+ 		compatible = "mediatek,mdp_rdma0";
+ 		reg = <0 0x14004000 0 0x1000>;
+-		interrupts = <GIC_SPI 155 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 155 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&mmsys_config CLK_MM_MDP_RDMA0>;
+ 		clock-names = "MDP_RDMA0";
+ 	};
+@@ -3222,7 +3223,7 @@ mdp_rdma0: mdp_rdma0@14004000 {
+ 	mdp_ccorr: mdp_ccorr0@14005000 {
+ 		compatible = "mediatek,mdp_ccorr0";
+ 		reg = <0 0x14005000 0 0x1000>;
+-		interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&mmsys_config CLK_MM_MDP_CCORR0>;
+ 		clock-names = "MDP_CCORR";
+ 	};
+@@ -3230,7 +3231,7 @@ mdp_ccorr: mdp_ccorr0@14005000 {
+ 	mdp_rsz0: mdp_rsz0@14006000 {
+ 		compatible = "mediatek,mdp_rsz0";
+ 		reg = <0 0x14006000 0 0x1000>;
+-		interrupts = <GIC_SPI 156 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 156 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&mmsys_config CLK_MM_MDP_RSZ0>;
+ 		clock-names = "MDP_RSZ0";
+ 	};
+@@ -3238,7 +3239,7 @@ mdp_rsz0: mdp_rsz0@14006000 {
+ 	mdp_rsz1: mdp_rsz1@14007000 {
+ 		compatible = "mediatek,mdp_rsz1";
+ 		reg = <0 0x14007000 0 0x1000>;
+-		interrupts = <GIC_SPI 157 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 157 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&mmsys_config CLK_MM_MDP_RSZ1>;
+ 		clock-names = "MDP_RSZ1";
+ 	};
+@@ -3246,7 +3247,7 @@ mdp_rsz1: mdp_rsz1@14007000 {
+ 	mdp_wdma0: mdp_wdma0@14008000 {
+ 		compatible = "mediatek,mdp_wdma0";
+ 		reg = <0 0x14008000 0 0x1000>;
+-		interrupts = <GIC_SPI 160 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 160 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&mmsys_config CLK_MM_MDP_WDMA0>;
+ 		clock-names = "MDP_WDMA";
+ 	};
+@@ -3254,7 +3255,7 @@ mdp_wdma0: mdp_wdma0@14008000 {
+ 	mdp_wrot0: mdp_wrot0@14009000 {
+ 		compatible = "mediatek,mdp_wrot0";
+ 		reg = <0 0x14009000 0 0x1000>;
+-		interrupts = <GIC_SPI 159 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 159 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks = <&mmsys_config CLK_MM_MDP_WROT0>;
+ 		clock-names = "MDP_WROT0";
+ 	};
+@@ -3410,13 +3411,13 @@ ispsys: ispsys@15000000 {
+ 			<&scpsys MT6761_POWER_DOMAIN_DIS>,
+ 			<&scpsys MT6761_POWER_DOMAIN_CAM>;
+ 
+-		interrupts = <GIC_SPI 179 IRQ_TYPE_LEVEL_HIGH 0>, /* CAM0 */
+-		<GIC_SPI 180 IRQ_TYPE_LEVEL_HIGH 0>, /* CAM1 */
+-		<GIC_SPI 181 IRQ_TYPE_LEVEL_HIGH 0>, /* CAM2 */
+-		<GIC_SPI 184 IRQ_TYPE_LEVEL_HIGH 0>, /* CAMSV1 */
+-		<GIC_SPI 185 IRQ_TYPE_LEVEL_HIGH 0>, /* CAMSV1 */
+-		<GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH 0>, /* CAMSV0 */
+-		<GIC_SPI 187 IRQ_TYPE_LEVEL_HIGH 0>; /* CAMSV0 */
++		interrupts = <GIC_SPI 179 IRQ_TYPE_LEVEL_LOW 0>, /* CAM0 */
++		<GIC_SPI 180 IRQ_TYPE_LEVEL_LOW 0>, /* CAM1 */
++		<GIC_SPI 181 IRQ_TYPE_LEVEL_LOW 0>, /* CAM2 */
++		<GIC_SPI 184 IRQ_TYPE_LEVEL_LOW 0>, /* CAMSV1 */
++		<GIC_SPI 185 IRQ_TYPE_LEVEL_LOW 0>, /* CAMSV1 */
++		<GIC_SPI 186 IRQ_TYPE_LEVEL_LOW 0>, /* CAMSV0 */
++		<GIC_SPI 187 IRQ_TYPE_LEVEL_LOW 0>; /* CAMSV0 */
+ 		clocks = <&camsys CLK_CAM_LARB2>,
+ 				<&camsys CLK_CAM>,
+ 				<&camsys CLK_CAMTG>,
+@@ -3475,7 +3476,7 @@ fdvt@1500b000 {
+ 		compatible = "mediatek,fdvt";
+ 		reg = <0 0x1500b000 0 0x1000>;
+ 		dma-ranges = <0x0 0x0 0x0 0x0 0x4 0x0>;
+-		interrupts = <GIC_SPI 182 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 182 IRQ_TYPE_LEVEL_LOW 0>;
+ 		power-domains = <&scpsys MT6761_POWER_DOMAIN_DIS>,
+ 			<&scpsys MT6761_POWER_DOMAIN_CAM>;
+ 		clocks = <&camsys CLK_CAM_FDVT>;
+@@ -3651,13 +3652,13 @@ venc@17020000 {
+ 		compatible = "mediatek,venc";
+ 		mediatek,platform = "platform:mt6761";
+ 		reg = <0 0x17020000 0 0x10000>;
+-		interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	venc_jpg@17030000 {
+ 		compatible = "mediatek,mtk-jpgenc-32bit";
+ 		reg = <0 0x17030000 0 0x10000>;
+-		interrupts = <GIC_SPI 176 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 176 IRQ_TYPE_LEVEL_LOW 0>;
+ 		clocks =
+ 			<&vcodecsys CLK_VENC_SET2_JPGENC>;
+ 		clock-names = "jpgenc";
+@@ -3677,7 +3678,7 @@ vdec@17040000 {
+ 		compatible = "mediatek,vdec";
+ 		mediatek,platform = "platform:mt6761";
+ 		reg = <0 0x17040000 0 0x10000>;
+-		interrupts = <GIC_SPI 177 IRQ_TYPE_LEVEL_HIGH 0>;
++		interrupts = <GIC_SPI 177 IRQ_TYPE_LEVEL_LOW 0>;
+ 	};
+ 
+ 	mbist@17050000 {
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+index 89d80156e..2cedd0a81 100644
+--- a/arch/arm64/configs/kompakt.config
++++ b/arch/arm64/configs/kompakt.config
+@@ -27,3 +27,5 @@ CONFIG_MTK_GYROHUB=y
+ # CONFIG_MTK_FPSGO_V3 is not set
+ # The allocator falls back to /dev/dma_heap/system without /dev/ion; built in so it needs no module load
+ CONFIG_DMABUF_HEAPS_SYSTEM=y
++# SPI polarity, as on 4.19 (see mt6761.dts)
++CONFIG_MTK_SYSIRQ=y
+diff --git a/drivers/irqchip/irq-mtk-sysirq.c b/drivers/irqchip/irq-mtk-sysirq.c
+index 65916e1df..c33c8a7a9 100644
+--- a/drivers/irqchip/irq-mtk-sysirq.c
++++ b/drivers/irqchip/irq-mtk-sysirq.c
+@@ -74,7 +74,7 @@ static int mtk_sysirq_domain_translate(struct irq_domain *d,
+ 				       unsigned int *type)
+ {
+ 	if (is_of_node(fwspec->fwnode)) {
+-		if (fwspec->param_count != 3)
++		if (fwspec->param_count < 3)
+ 			return -EINVAL;
+ 
+ 		/* No PPI should point to this domain */
+@@ -97,7 +97,7 @@ static int mtk_sysirq_domain_alloc(struct irq_domain *domain, unsigned int virq,
+ 	struct irq_fwspec *fwspec = arg;
+ 	struct irq_fwspec gic_fwspec = *fwspec;
+ 
+-	if (fwspec->param_count != 3)
++	if (fwspec->param_count < 3)
+ 		return -EINVAL;
+ 
+ 	/* sysirq doesn't support PPI */
+diff --git a/drivers/misc/mediatek/spm/common_v0/mtk_spm_irq.c b/drivers/misc/mediatek/spm/common_v0/mtk_spm_irq.c
+index fff90061e..f2955e77d 100644
+--- a/drivers/misc/mediatek/spm/common_v0/mtk_spm_irq.c
++++ b/drivers/misc/mediatek/spm/common_v0/mtk_spm_irq.c
+@@ -25,12 +25,14 @@
+ static inline unsigned int virq_to_hwirq(unsigned int virq)
+ {
+ 	struct irq_desc *desc;
+-	unsigned int hwirq;
++	struct irq_data *d;
+ 
+ 	desc = irq_to_desc(virq);
+ 	WARN_ON(!desc);
+-	hwirq = desc ? desc->irq_data.hwirq : 0;
+-	return hwirq;
++	/* ATF wants the GIC's number, not sysirq's */
++	for (d = desc ? &desc->irq_data : NULL; d && d->parent_data; d = d->parent_data)
++		;
++	return d ? d->hwirq : 0;
+ }
+ 
+ char __attribute__((weak)) *spm_vcorefs_dump_dvfs_regs(char *p)

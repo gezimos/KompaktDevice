@@ -1,0 +1,516 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 15:23:09 -0800
+Subject: [PATCH 3/8] Kompakt: notification LED nodes, front light square law,
+ warm and white flash switches
+
+---
+ arch/arm64/boot/dts/mediatek/Kompakt.dts |   5 +-
+ drivers/leds/flash/leds-mt6370-flash.c   |  65 +++++-
+ drivers/leds/leds-mtk-pwm.c              |  28 ++-
+ drivers/leds/rgb/leds-mt6370-rgb.c       | 254 ++++++++++++++++++++++-
+ 4 files changed, 343 insertions(+), 9 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+index 77d34b2a6..11c7d1780 100644
+--- a/arch/arm64/boot/dts/mediatek/Kompakt.dts
++++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+@@ -32,8 +32,11 @@ &mtk_leds {
+ 	compatible = "mediatek,pwm-leds";
+ 	backlight {
+ 		led_mode = <5>;
+-		pwms = <&disp_pwm 0 39385>;
++		/* 4096 cycles at 26 MHz (4.19: 1024 at div 3), a 12-bit period at 6.35 kHz. The 26 MHz is assumed: check clk_get_rate of the PWM clock at the first boot. */
++		pwms = <&disp_pwm 0 157538>;
+ 		pwm-names = "lcd-backlight";
++		max-hw-brightness = <255>;
++		kompakt,square-law-duty = <2040>;
+ 		pwm_config = <0 3 0 0 0>;
+ 	};
+ };
+diff --git a/drivers/leds/flash/leds-mt6370-flash.c b/drivers/leds/flash/leds-mt6370-flash.c
+index 762b008f5..14f303767 100644
+--- a/drivers/leds/flash/leds-mt6370-flash.c
++++ b/drivers/leds/flash/leds-mt6370-flash.c
+@@ -391,6 +391,50 @@ static const struct led_flash_ops mt6370_flash_ops = {
+ 	.fault_get = mt6370_fault_get,
+ };
+ 
++/* Kompakt: warm and white LED switches, torch level 2 (75 mA). */
++#define KOMPAKT_SYSFS_LEVEL	2
++
++static ssize_t kompakt_onoff_show(struct device *dev, int led, char *buf)
++{
++	struct mt6370_priv *priv = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", !!(priv->fled_torch_used & BIT(led)));
++}
++
++static ssize_t kompakt_onoff_store(struct device *dev, int led,
++				   const char *buf, size_t size)
++{
++	struct mt6370_priv *priv = dev_get_drvdata(dev);
++	bool on;
++	int ret;
++
++	ret = kstrtobool(buf, &on);
++	if (ret)
++		return ret;
++	ret = mt6370_torch_brightness_set(&priv->leds[led].flash.led_cdev,
++					  on ? 2 * KOMPAKT_SYSFS_LEVEL + 1 : 0);
++	return ret ? ret : size;
++}
++
++#define KOMPAKT_ONOFF(n)							\
++static ssize_t flashlight_led##n##_onoff_show(struct device *dev,		\
++		struct device_attribute *attr, char *buf)			\
++{ return kompakt_onoff_show(dev, n - 1, buf); }				\
++static ssize_t flashlight_led##n##_onoff_store(struct device *dev,		\
++		struct device_attribute *attr, const char *buf, size_t size)	\
++{ return kompakt_onoff_store(dev, n - 1, buf, size); }			\
++static DEVICE_ATTR_RW(flashlight_led##n##_onoff)
++
++KOMPAKT_ONOFF(1);
++KOMPAKT_ONOFF(2);
++
++static struct attribute *kompakt_flash_attrs[] = {
++	&dev_attr_flashlight_led1_onoff.attr,
++	&dev_attr_flashlight_led2_onoff.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(kompakt_flash);
++
+ #if IS_ENABLED(CONFIG_MTK_FLASHLIGHT)
+ static struct led_classdev_flash *mt6370_flash_class[MT6370_MAX_LEDS];
+ /* is decrease voltage */
+@@ -466,6 +510,14 @@ static int mt6370_release(void)
+ 	return 0;
+ }
+ 
++/*
++ * Kompakt: led@0 is the warm LED, switched from sysfs (flashlight_led*_onoff);
++ * the camera HAL's first channel drives the white one, led@1, and its second
++ * is ignored. Levels are Mudita's: torch current 25 mA * (2 * level + 1).
++ */
++#define KOMPAKT_WHITE		1
++static int kompakt_camera_level = 1;
++
+ static int mt6370_ioctl(unsigned int cmd, unsigned long arg)
+ {
+ 	struct flashlight_dev_arg *fl_arg;
+@@ -478,6 +530,9 @@ static int mt6370_ioctl(unsigned int cmd, unsigned long arg)
+ 
+ 	if (channel >= MT6370_MAX_LEDS || channel < 0)
+ 		return -EINVAL;
++	if (channel)
++		return 0;
++	channel = KOMPAKT_WHITE;
+ 
+ 	flcdev = mt6370_flash_class[channel];
+ 	if (flcdev == NULL)
+@@ -488,8 +543,14 @@ static int mt6370_ioctl(unsigned int cmd, unsigned long arg)
+ 		return -EINVAL;
+ 
+ 	switch (cmd) {
++	case FLASH_IOC_SET_DUTY:
++		kompakt_camera_level = clamp_t(int, fl_arg->arg, 0,
++					       (lcdev->max_brightness - 1) / 2);
++		break;
++
+ 	case FLASH_IOC_SET_ONOFF:
+-		mt6370_torch_brightness_set(lcdev, (int)fl_arg->arg);
++		mt6370_torch_brightness_set(lcdev, fl_arg->arg ?
++					    2 * kompakt_camera_level + 1 : 0);
+ 		break;
+ 
+ 	case FLASH_IOC_SET_SCENARIO:
+@@ -832,6 +893,7 @@ static int mt6370_led_probe(struct platform_device *pdev)
+ 
+ 	priv->leds_count = count;
+ 	priv->dev = dev;
++	platform_set_drvdata(pdev, priv);
+ 	mutex_init(&priv->lock);
+ 
+ 	priv->regmap = dev_get_regmap(dev->parent, NULL);
+@@ -876,6 +938,7 @@ static struct platform_driver mt6370_led_driver = {
+ 	.driver = {
+ 		.name = "mt6370-flashlight",
+ 		.of_match_table = mt6370_led_of_id,
++		.dev_groups = kompakt_flash_groups,
+ 	},
+ 	.probe = mt6370_led_probe,
+ };
+diff --git a/drivers/leds/leds-mtk-pwm.c b/drivers/leds/leds-mtk-pwm.c
+index 7e7167453..96565a9c3 100644
+--- a/drivers/leds/leds-mtk-pwm.c
++++ b/drivers/leds/leds-mtk-pwm.c
+@@ -28,6 +28,7 @@ struct led_pwm_data {
+ 	struct pwm_device	*pwm;
+ 	struct pwm_state	pwmstate;
+ 	unsigned int		active_low;
++	u32			square_duty;
+ };
+ 
+ struct mt_leds_pwm {
+@@ -51,11 +52,26 @@ static int led_pwm_set(struct mt_led_data *mdev,
+ 	unsigned int max = mdev->conf.max_hw_brightness;
+ 	unsigned long long duty = led_dat->pwmstate.period;
+ 	printk("%s enter\n", __func__);
+-	duty *= brightness;
+-	printk("%s duty = %d\n", __func__, duty);
+-	duty = duty / 4;
+-	printk("%s duty 111 = %d\n", __func__, duty);
+-	do_div(duty, max);
++	if (led_dat->square_duty) {
++		/*
++		 * Kompakt: a front light needs its steps at the dim end. The duty
++		 * follows the square of the level, to square_duty of 4096 at the top.
++		 */
++		u64 fine = DIV_ROUND_CLOSEST_ULL((u64)brightness * brightness *
++						 led_dat->square_duty,
++						 (u64)max * max);
++
++		if (brightness)
++			fine = max_t(u64, fine, 1);
++		duty *= fine;
++		do_div(duty, 4096);
++	} else {
++		duty *= brightness;
++		printk("%s duty = %d\n", __func__, duty);
++		duty = duty / 4;
++		printk("%s duty 111 = %d\n", __func__, duty);
++		do_div(duty, max);
++	}
+ 
+ 	if (led_dat->active_low)
+ 		duty = led_dat->pwmstate.period - duty;
+@@ -83,6 +99,8 @@ static int led_pwm_add(struct device *dev, struct mt_leds_pwm *priv,
+ 	}
+ 
+ 	pwm_init_state(led_dat->pwm, &led_dat->pwmstate);
++	fwnode_property_read_u32(fwnode, "kompakt,square-law-duty",
++				 &led_dat->square_duty);
+ 
+ 	ret = mt_leds_classdev_register(dev, &led_dat->m_led);
+ 	if (ret < 0) {
+diff --git a/drivers/leds/rgb/leds-mt6370-rgb.c b/drivers/leds/rgb/leds-mt6370-rgb.c
+index dc28e84fb..5ea85b349 100644
+--- a/drivers/leds/rgb/leds-mt6370-rgb.c
++++ b/drivers/leds/rgb/leds-mt6370-rgb.c
+@@ -10,6 +10,7 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/bitops.h>
++#include <linux/ctype.h>
+ #include <linux/kernel.h>
+ #include <linux/leds.h>
+ #include <linux/led-class-multicolor.h>
+@@ -120,6 +121,25 @@ enum mt6370_pattern {
+ #define MT6370_PWM_DUTY				(BIT(5) - 1)
+ #define MT6372_PWM_DUTY				(BIT(8) - 1)
+ 
++/*
++ * Kompakt: the pattern the LineageOS lights HAL writes to the LED nodes
++ * (blink, start_idx, duty_pcts, pause_lo, pause_hi, ramp_step_ms).
++ */
++#define KOMPAKT_DUTY_MAX	64
++/* The sink current of a lit RGB light, 4 mA a step. */
++#define KOMPAKT_ISINK_MAX	6
++
++struct kompakt_pattern {
++	bool blink;
++	bool timed;
++	u32 start_idx;
++	u32 pause_lo;
++	u32 pause_hi;
++	u32 ramp_step_ms;
++	u8 duty[KOMPAKT_DUTY_MAX];
++	int duty_cnt;
++};
++
+ struct mt6370_led {
+ 	/*
+ 	 * If the color of the LED in DT is set to
+@@ -139,6 +159,7 @@ struct mt6370_led {
+ 	struct mt6370_priv *priv;
+ 	enum led_default_state default_state;
+ 	u32 index;
++	struct kompakt_pattern pat;
+ };
+ 
+ struct mt6370_pdata {
+@@ -652,7 +673,10 @@ static int mt6370_isnk_brightness_set(struct led_classdev *lcdev,
+ {
+ 	struct mt6370_led *led = container_of(lcdev, struct mt6370_led, isink);
+ 	struct mt6370_priv *priv = led->priv;
+-	unsigned int enable;
++	static const enum mt6370_led_field duty_fields[] = {
++		F_LED1_DUTY, F_LED2_DUTY, F_LED3_DUTY,
++	};
++	unsigned int enable, cur = level;
+ 	int ret;
+ 
+ 	mutex_lock(&priv->lock);
+@@ -673,7 +697,31 @@ static int mt6370_isnk_brightness_set(struct led_classdev *lcdev,
+ 	} else {
+ 		enable |= MT6370_CHEN_BIT(led->index);
+ 
+-		ret = mt6370_set_led_brightness(priv, led->index, level);
++		/*
++		 * Kompakt: RGB levels are PWM duty steps. A steady light dims
++		 * by the 1 kHz duty at full current, a breathing one by its
++		 * peak current; the charge indicator keeps the ODM's level.
++		 */
++		if (led->index == MT6370_LED_ISNK4) {
++			cur = 1;
++		} else if (led->pat.blink) {
++			cur = DIV_ROUND_UP(level * KOMPAKT_ISINK_MAX,
++					   lcdev->max_brightness);
++		} else {
++			ret = mt6370_set_led_mode(priv, led->index,
++						  MT6370_LED_PWM_MODE);
++			if (ret)
++				goto out_unlock;
++			ret = regmap_field_write(priv->fields[duty_fields[led->index]],
++						 min_t(unsigned int, level, priv->pdata->pwm_duty + 1) - 1);
++			if (ret)
++				goto out_unlock;
++			cur = KOMPAKT_ISINK_MAX;
++		}
++		pr_info("kompakt-led: %s level %d isink %u\n", lcdev->name,
++			level, cur);
++
++		ret = mt6370_set_led_brightness(priv, led->index, cur);
+ 		if (ret)
+ 			goto out_unlock;
+ 
+@@ -759,6 +807,196 @@ static inline int mt6370_isnk_pattern_clear(struct led_classdev *lcdev)
+ 	return ret;
+ }
+ 
++static struct mt6370_led *kompakt_led(struct device *dev)
++{
++	return container_of(dev_get_drvdata(dev), struct mt6370_led, isink);
++}
++
++static u8 kompakt_breath_code(struct mt6370_priv *priv,
++			      enum mt6370_led_ranges range, u32 ms)
++{
++	const struct linear_range *r = priv->ranges + range;
++	unsigned int sel;
++
++	/* the nearest step */
++	mt6370_linear_range_get_selector_within(r, ms + r->step / 2, &sel);
++	return sel;
++}
++
++/* Rise and fall are half the ramp, the plateau and the pause the HAL's. */
++static int kompakt_set_timing(struct mt6370_led *led)
++{
++	struct kompakt_pattern *pat = &led->pat;
++	struct mt6370_priv *priv = led->priv;
++	u32 ramp = pat->ramp_step_ms * max(pat->duty_cnt, 1);
++	u8 tr = kompakt_breath_code(priv, R_LED_TRFON, ramp / 2);
++	u8 ton = kompakt_breath_code(priv, R_LED_TRFON, pat->pause_hi);
++	u8 toff = kompakt_breath_code(priv, R_LED_TOFF, pat->pause_lo);
++	u8 params[P_MAX_PATTERNS / 2] = { tr << 4 | tr, tr << 4 | tr,
++					  ton << 4 | toff };
++	unsigned int base;
++
++	mt6370_get_breath_reg_base(priv, led->index, &base);
++	return regmap_raw_write(priv->regmap, base, params, sizeof(params));
++}
++
++static int kompakt_led_breathe(struct mt6370_led *led)
++{
++	struct led_classdev *lcdev = &led->isink;
++	struct kompakt_pattern *pat = &led->pat;
++	struct mt6370_priv *priv = led->priv;
++	unsigned int level = lcdev->brightness, peak = 0, enable;
++	int i, ret;
++
++	if (!level) {
++		for (i = 0; i < pat->duty_cnt; i++)
++			peak = max_t(unsigned int, peak, pat->duty[i]);
++		level = DIV_ROUND_UP(peak * lcdev->max_brightness, 100);
++	}
++	if (!level) {
++		led_set_brightness(lcdev, LED_OFF);
++		return 0;
++	}
++
++	mutex_lock(&priv->lock);
++	ret = pat->timed ? kompakt_set_timing(led) : 0;
++	if (!ret)
++		ret = regmap_field_read(priv->fields[F_RGB_EN], &enable);
++	/* off while the mode changes; the brightness write switches it back on */
++	if (!ret)
++		ret = regmap_field_write(priv->fields[F_RGB_EN],
++					 enable & ~MT6370_CHEN_BIT(led->index));
++	if (!ret)
++		ret = mt6370_set_led_mode(priv, led->index,
++					  MT6370_LED_BREATH_MODE);
++	mutex_unlock(&priv->lock);
++	if (ret)
++		return ret;
++
++	led_set_brightness(lcdev, level);
++	return 0;
++}
++
++static ssize_t blink_show(struct device *dev, struct device_attribute *attr,
++			  char *buf)
++{
++	return sysfs_emit(buf, "%d\n", kompakt_led(dev)->pat.blink);
++}
++
++static ssize_t blink_store(struct device *dev, struct device_attribute *attr,
++			   const char *buf, size_t cnt)
++{
++	struct mt6370_led *led = kompakt_led(dev);
++	struct led_classdev *lcdev = &led->isink;
++	bool on;
++	int ret;
++
++	ret = kstrtobool(buf, &on);
++	if (ret)
++		return ret;
++
++	mutex_lock(&lcdev->led_access);
++	led->pat.blink = on;
++	if (on) {
++		ret = kompakt_led_breathe(led);
++	} else {
++		mutex_lock(&led->priv->lock);
++		ret = mt6370_set_led_mode(led->priv, led->index,
++					  MT6370_LED_REG_MODE);
++		mutex_unlock(&led->priv->lock);
++	}
++	mutex_unlock(&lcdev->led_access);
++	return ret ? ret : cnt;
++}
++
++#define KOMPAKT_PAT_U32(_name, _timed)						\
++static ssize_t _name##_show(struct device *dev,					\
++			    struct device_attribute *attr, char *buf)		\
++{										\
++	return sysfs_emit(buf, "%u\n", kompakt_led(dev)->pat._name);		\
++}										\
++static ssize_t _name##_store(struct device *dev,				\
++			     struct device_attribute *attr,			\
++			     const char *buf, size_t cnt)			\
++{										\
++	struct mt6370_led *led = kompakt_led(dev);				\
++	u32 v;									\
++	int ret = kstrtou32(buf, 10, &v);					\
++										\
++	if (ret)								\
++		return ret;							\
++	mutex_lock(&led->isink.led_access);					\
++	led->pat._name = v;							\
++	led->pat.timed |= _timed;						\
++	mutex_unlock(&led->isink.led_access);					\
++	return cnt;								\
++}
++
++KOMPAKT_PAT_U32(start_idx, false)
++KOMPAKT_PAT_U32(pause_lo, true)
++KOMPAKT_PAT_U32(pause_hi, true)
++KOMPAKT_PAT_U32(ramp_step_ms, true)
++
++static ssize_t duty_pcts_show(struct device *dev, struct device_attribute *attr,
++			      char *buf)
++{
++	struct kompakt_pattern *pat = &kompakt_led(dev)->pat;
++	int i, n = 0;
++
++	for (i = 0; i < pat->duty_cnt; i++)
++		n += sysfs_emit_at(buf, n, i ? ",%u" : "%u", pat->duty[i]);
++	return n + sysfs_emit_at(buf, n, "\n");
++}
++
++static ssize_t duty_pcts_store(struct device *dev, struct device_attribute *attr,
++			       const char *buf, size_t cnt)
++{
++	struct mt6370_led *led = kompakt_led(dev);
++	u8 duty[KOMPAKT_DUTY_MAX];
++	const char *p = buf, *end = buf + cnt;
++	int n = 0;
++
++	while (p < end) {
++		u32 v = 0;
++
++		while (p < end && (*p == ',' || isspace(*p)))
++			p++;
++		if (p >= end || !*p)
++			break;
++		if (!isdigit(*p) || n >= KOMPAKT_DUTY_MAX)
++			return -EINVAL;
++		while (p < end && isdigit(*p)) {
++			v = v * 10 + (*p++ - '0');
++			if (v > 100)
++				return -EINVAL;
++		}
++		duty[n++] = v;
++	}
++	mutex_lock(&led->isink.led_access);
++	memcpy(led->pat.duty, duty, n);
++	led->pat.duty_cnt = n;
++	mutex_unlock(&led->isink.led_access);
++	return cnt;
++}
++
++static DEVICE_ATTR_RW(blink);
++static DEVICE_ATTR_RW(start_idx);
++static DEVICE_ATTR_RW(duty_pcts);
++static DEVICE_ATTR_RW(pause_lo);
++static DEVICE_ATTR_RW(pause_hi);
++static DEVICE_ATTR_RW(ramp_step_ms);
++
++static struct attribute *kompakt_led_attrs[] = {
++	&dev_attr_blink.attr,
++	&dev_attr_start_idx.attr,
++	&dev_attr_duty_pcts.attr,
++	&dev_attr_pause_lo.attr,
++	&dev_attr_pause_hi.attr,
++	&dev_attr_ramp_step_ms.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(kompakt_led);
++
+ /* upstream legacy */
+ enum led_default_state led_init_default_state_get(struct fwnode_handle *fwnode)
+ {
+@@ -829,6 +1067,7 @@ static int mt6370_init_led_properties(struct mt6370_led *led,
+ 		lcdev->pattern_clear = mt6370_mc_pattern_clear;
+ 	} else {
+ 		lcdev = &led->isink;
++		lcdev->groups = kompakt_led_groups;
+ 		lcdev->brightness_set_blocking = mt6370_isnk_brightness_set;
+ 		lcdev->blink_set = mt6370_isnk_blink_set;
+ 		lcdev->pattern_set = mt6370_isnk_pattern_set;
+@@ -852,6 +1091,9 @@ static int mt6370_init_led_properties(struct mt6370_led *led,
+ 						&max_level);
+ 
+ 	lcdev->max_brightness = max_level;
++	/* Kompakt: RGB levels are the PWM duty steps. */
++	if (led->index < MT6370_LED_ISNK4)
++		lcdev->max_brightness = priv->pdata->pwm_duty + 1;
+ 
+ 	fwnode_property_read_string(init_data->fwnode, "linux,default-trigger",
+ 				    &lcdev->default_trigger);
+@@ -996,6 +1238,14 @@ static int mt6370_leds_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to allocate regmap field\n");
+ 
++	/* Kompakt: 1 kHz PWM dimming on every light, set once. */
++	for (i = F_LED1_FREQ; i <= F_LED4_FREQ; i++) {
++		ret = regmap_field_write(priv->fields[i], 7);
++		if (ret)
++			return ret;
++	}
++	i = 0;
++
+ 	device_for_each_child_node(dev, child) {
+ 		struct mt6370_led *led = priv->leds + i++;
+ 		struct led_init_data init_data = { .fwnode = child };

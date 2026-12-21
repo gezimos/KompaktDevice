@@ -1,0 +1,1488 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 14:23:21 -0800
+Subject: [PATCH 1/8] Kompakt board: device tree and defconfig
+
+---
+ arch/arm64/boot/dts/Kompakt/cust.dtsi         | 352 ++++++++++
+ arch/arm64/boot/dts/mediatek/Kompakt.dts      | 630 ++++++++++++++++++
+ arch/arm64/boot/dts/mediatek/Makefile         |   2 +
+ .../bat_setting/mt6761_battery_prop.dtsi      |   2 +-
+ .../boot/dts/mediatek/cust_mt6761_camera.dtsi |  16 +-
+ .../boot/dts/mediatek/cust_mt6761_msdc.dtsi   |   2 +-
+ .../mediatek/cust_mt6761_touch_720x1280.dtsi  |  53 +-
+ arch/arm64/boot/dts/mediatek/mt6357.dtsi      |  17 +
+ arch/arm64/boot/dts/mediatek/mt6370.dtsi      |  54 +-
+ arch/arm64/boot/dts/mediatek/mt6761.dts       |  56 +-
+ arch/arm64/configs/kompakt.config             |  14 +
+ 11 files changed, 1128 insertions(+), 70 deletions(-)
+ create mode 100644 arch/arm64/boot/dts/Kompakt/cust.dtsi
+ create mode 100644 arch/arm64/boot/dts/mediatek/Kompakt.dts
+ create mode 100644 arch/arm64/configs/kompakt.config
+
+diff --git a/arch/arm64/boot/dts/Kompakt/cust.dtsi b/arch/arm64/boot/dts/Kompakt/cust.dtsi
+new file mode 100644
+index 000000000..83adced60
+--- /dev/null
++++ b/arch/arm64/boot/dts/Kompakt/cust.dtsi
+@@ -0,0 +1,352 @@
++/* Kompakt: generated from the shipping dtbo, fragments 28-60. See dtbo/README.md. */
++
++&auxadc {
++	adc_channel@ {
++		compatible = "mediatek,adc_channel";
++		mediatek,temperature0 = <0x00>;
++		mediatek,temperature1 = <0x01>;
++		mediatek,adc_fdd_rf_params_dynamic_custom_ch = <0x02>;
++		status = "okay";
++	};
++};
++
++&md_auxadc {
++	io-channels = <&auxadc 0x02>;
++};
++
++&pmic_clock_buffer_ctrl {
++	mediatek,clkbuf-quantity = <0x07>;
++	mediatek,clkbuf-config = <0x02 0x01 0x01 0x02 0x00 0x00 0x00>;
++	mediatek,clkbuf-driving-current = <0x01 0x01 0x01 0x01 0x01 0x01 0x01>;
++	status = "okay";
++};
++
++&i2c0 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++};
++
++&i2c1 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++};
++
++&i2c2 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++};
++
++&i2c3 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++
++	speaker_amp_mtk: speaker_amp@34 {
++		compatible = "mediatek,speaker_amp";
++		reg = <0x34>;
++		status = "okay";
++		phandle = <0x44>;
++	};
++
++	slave_charger_mtk: slave_charger@4b {
++		compatible = "mediatek,slave_charger";
++		reg = <0x4b>;
++		status = "okay";
++		phandle = <0x45>;
++	};
++
++	nfc_mtk: nfc@08 {
++		compatible = "mediatek,nfc";
++		reg = <0x08>;
++		status = "okay";
++		phandle = <0x46>;
++	};
++
++	ext_buck_lp4_mtk: ext_buck_lp4@57 {
++		compatible = "mediatek,ext_buck_lp4";
++		reg = <0x57>;
++		status = "okay";
++		phandle = <0x47>;
++	};
++
++	ext_buck_lp4x_mtk: ext_buck_lp4x@50 {
++		compatible = "mediatek,ext_buck_lp4x";
++		reg = <0x50>;
++		status = "okay";
++		phandle = <0x48>;
++	};
++};
++
++&i2c4 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++
++	camera_main_mtk: camera_main@1a {
++		compatible = "mediatek,camera_main";
++		reg = <0x1a>;
++		status = "okay";
++		phandle = <0x49>;
++	};
++
++	camera_main_eeprom_mtk: camera_main_eeprom@50 {
++		compatible = "mediatek,camera_main_eeprom";
++		reg = <0x50>;
++		status = "okay";
++		phandle = <0x4a>;
++	};
++
++	camera_main_af_mtk: camera_main_af@0c {
++		compatible = "mediatek,camera_main_af";
++		reg = <0x0c>;
++		status = "okay";
++		phandle = <0x4b>;
++	};
++
++	camera_sub_mtk: camera_sub@2d {
++		compatible = "mediatek,camera_sub";
++		reg = <0x2d>;
++		status = "okay";
++		phandle = <0x4c>;
++	};
++
++	camera_sub_eeprom_mtk: camera_sub_eeprom@52 {
++		compatible = "mediatek,camera_sub_eeprom";
++		reg = <0x52>;
++		status = "okay";
++		phandle = <0x4d>;
++	};
++};
++
++&i2c5 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x33e140>;
++	mediatek,use-push-pull;
++
++	subpmic_pmu_mtk: subpmic_pmu@34 {
++		compatible = "mediatek,subpmic_pmu";
++		reg = <0x34>;
++		status = "okay";
++		phandle = <0x4e>;
++	};
++
++	usb_type_c_mtk: usb_type_c@4e {
++		compatible = "mediatek,usb_type_c";
++		reg = <0x4e>;
++		status = "okay";
++		phandle = <0x4f>;
++	};
++};
++
++&i2c6 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++
++	camera_main_two_mtk: camera_main_two@2d {
++		compatible = "mediatek,camera_main_two";
++		reg = <0x2d>;
++		status = "okay";
++		phandle = <0x50>;
++	};
++
++	camera_main_two_eeprom_mtk: camera_main_two_eeprom@50 {
++		compatible = "mediatek,camera_main_two_eeprom";
++		reg = <0x50>;
++		status = "okay";
++		phandle = <0x51>;
++	};
++
++	camera_main_two_af_mtk: camera_main_two_af@0c {
++		compatible = "mediatek,camera_main_two_af";
++		reg = <0x0c>;
++		status = "okay";
++		phandle = <0x52>;
++	};
++
++	ext_buck_vgpu_mtk: ext_buck_vgpu@55 {
++		compatible = "mediatek,ext_buck_vgpu";
++		reg = <0x55>;
++		status = "okay";
++		phandle = <0x53>;
++	};
++};
++
++&i2c7 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++};
++
++&i2c8 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++};
++
++&i2c9 {
++	#address-cells = <0x01>;
++	#size-cells = <0x00>;
++	clock-frequency = <0x61a80>;
++	mediatek,use-open-drain;
++};
++
++&gpio_usage_mapping {
++	GPIO_SIM2_SIO = <&pio 0x23 0x00>;
++	GPIO_SIM2_SRST = <&pio 0x24 0x00>;
++	GPIO_SIM2_SCLK = <&pio 0x25 0x00>;
++	GPIO_SIM1_SCLK = <&pio 0x26 0x00>;
++	GPIO_SIM1_SRST = <&pio 0x27 0x00>;
++	GPIO_SIM1_SIO = <&pio 0x28 0x00>;
++	GPIO_SIM2_HOT_PLUG = <&pio 0x2e 0x00>;
++	GPIO_SIM1_HOT_PLUG = <&pio 0x2f 0x00>;
++};
++
++&gpio {
++	gpio_init_default = <0x00 0x00 0x00 0x00 0x01 0x01 0x01 0x01 0x00 0x00 0x00 0x00 0x00 0x01 0x02 0x00 0x00 0x00 0x01 0x01 0x01 0x03 0x00 0x00 0x00 0x01 0x01 0x01 0x04 0x05 0x00 0x00 0x01 0x01 0x00 0x05 0x00 0x00 0x00 0x01 0x00 0x00 0x06 0x00 0x01 0x00 0x01 0x00 0x00 0x07 0x00 0x00 0x00 0x01 0x00 0x00 0x08 0x07 0x00 0x00 0x01 0x01 0x00 0x09 0x00 0x01 0x00 0x01 0x00 0x00 0x0a 0x00 0x00 0x00 0x01 0x00 0x00 0x0b 0x00 0x00 0x00 0x01 0x01 0x00 0x0c 0x00 0x00 0x00 0x01 0x00 0x00 0x0d 0x03 0x00 0x00 0x01 0x00 0x00 0x0e 0x03 0x00 0x00 0x00 0x00 0x00 0x0f 0x00 0x00 0x00 0x01 0x00 0x00 0x10 0x03 0x00 0x00 0x00 0x00 0x00 0x11 0x06 0x00 0x00 0x01 0x00 0x00 0x12 0x06 0x00 0x00 0x00 0x00 0x00 0x13 0x00 0x00 0x00 0x01 0x00 0x00 0x14 0x06 0x00 0x00 0x00 0x00 0x00 0x15 0x01 0x00 0x00 0x01 0x01 0x00 0x16 0x01 0x00 0x00 0x01 0x01 0x00 0x17 0x01 0x00 0x00 0x01 0x01 0x00 0x18 0x01 0x00 0x00 0x01 0x01 0x00 0x19 0x01 0x00 0x00 0x00 0x00 0x00 0x1a 0x01 0x00 0x00 0x00 0x00 0x00 0x1b 0x01 0x00 0x00 0x00 0x00 0x00 0x1c 0x01 0x00 0x00 0x00 0x00 0x00 0x1d 0x01 0x00 0x00 0x01 0x00 0x01 0x1e 0x01 0x00 0x00 0x01 0x00 0x01 0x1f 0x01 0x00 0x00 0x01 0x00 0x01 0x20 0x01 0x00 0x00 0x01 0x00 0x01 0x21 0x01 0x00 0x00 0x01 0x00 0x01 0x22 0x01 0x00 0x00 0x01 0x00 0x01 0x23 0x01 0x00 0x00 0x01 0x01 0x00 0x24 0x01 0x00 0x00 0x00 0x00 0x00 0x25 0x01 0x00 0x00 0x00 0x00 0x00 0x26 0x01 0x00 0x00 0x00 0x00 0x00 0x27 0x01 0x00 0x00 0x00 0x00 0x00 0x28 0x01 0x00 0x00 0x01 0x01 0x00 0x29 0x00 0x00 0x00 0x01 0x01 0x00 0x2a 0x00 0x00 0x00 0x01 0x00 0x00 0x2b 0x01 0x00 0x00 0x00 0x00 0x00 0x2c 0x01 0x00 0x00 0x01 0x00 0x00 0x2d 0x01 0x00 0x00 0x00 0x00 0x00 0x2e 0x01 0x00 0x00 0x01 0x01 0x00 0x2f 0x01 0x00 0x00 0x01 0x01 0x00 0x30 0x01 0x00 0x00 0x01 0x01 0x01 0x31 0x01 0x00 0x00 0x01 0x01 0x01 0x32 0x01 0x00 0x00 0x01 0x01 0x01 0x33 0x01 0x00 0x00 0x01 0x01 0x01 0x34 0x01 0x00 0x00 0x01 0x00 0x00 0x35 0x01 0x00 0x00 0x01 0x00 0x00 0x36 0x01 0x00 0x00 0x01 0x00 0x00 0x37 0x01 0x00 0x00 0x01 0x00 0x00 0x38 0x01 0x00 0x00 0x01 0x00 0x00 0x39 0x01 0x00 0x00 0x01 0x00 0x00 0x3a 0x00 0x00 0x00 0x01 0x00 0x00 0x3b 0x01 0x00 0x00 0x01 0x00 0x00 0x3c 0x01 0x00 0x00 0x01 0x00 0x00 0x3d 0x01 0x00 0x00 0x01 0x00 0x00 0x3e 0x01 0x00 0x00 0x01 0x00 0x00 0x3f 0x01 0x00 0x00 0x01 0x00 0x00 0x40 0x01 0x00 0x00 0x01 0x00 0x00 0x41 0x01 0x00 0x00 0x01 0x00 0x00 0x42 0x01 0x00 0x00 0x01 0x00 0x00 0x43 0x01 0x00 0x00 0x01 0x00 0x00 0x44 0x01 0x00 0x00 0x01 0x00 0x00 0x45 0x01 0x00 0x00 0x01 0x00 0x00 0x46 0x01 0x00 0x00 0x01 0x00 0x00 0x47 0x01 0x00 0x00 0x01 0x00 0x00 0x48 0x01 0x00 0x00 0x01 0x00 0x00 0x49 0x01 0x00 0x00 0x01 0x00 0x00 0x4a 0x01 0x00 0x00 0x01 0x00 0x00 0x4b 0x01 0x00 0x00 0x01 0x00 0x00 0x4c 0x01 0x00 0x00 0x01 0x00 0x00 0x4d 0x01 0x00 0x00 0x01 0x00 0x00 0x4e 0x01 0x00 0x00 0x01 0x00 0x00 0x4f 0x01 0x00 0x00 0x01 0x00 0x00 0x50 0x01 0x00 0x00 0x01 0x00 0x00 0x51 0x01 0x00 0x00 0x01 0x01 0x01 0x52 0x01 0x00 0x00 0x01 0x01 0x01 0x53 0x01 0x00 0x00 0x01 0x01 0x01 0x54 0x01 0x00 0x00 0x01 0x01 0x01 0x55 0x01 0x00 0x00 0x01 0x00 0x00 0x56 0x01 0x00 0x00 0x01 0x00 0x00 0x57 0x00 0x01 0x01 0x01 0x00 0x00 0x58 0x00 0x00 0x00 0x01 0x00 0x00 0x59 0x01 0x00 0x00 0x01 0x00 0x00 0x5a 0x02 0x00 0x00 0x00 0x00 0x00 0x5b 0x00 0x01 0x00 0x01 0x00 0x00 0x5c 0x01 0x00 0x00 0x00 0x00 0x00 0x5d 0x01 0x00 0x00 0x01 0x01 0x00 0x5e 0x00 0x00 0x00 0x01 0x00 0x00 0x5f 0x01 0x00 0x00 0x01 0x01 0x00 0x60 0x01 0x00 0x00 0x00 0x00 0x00 0x61 0x00 0x01 0x00 0x01 0x00 0x00 0x62 0x00 0x01 0x00 0x01 0x00 0x00 0x63 0x01 0x00 0x00 0x00 0x00 0x00 0x64 0x01 0x00 0x00 0x00 0x00 0x00 0x65 0x00 0x01 0x01 0x01 0x00 0x00 0x66 0x00 0x01 0x01 0x01 0x00 0x00 0x67 0x01 0x00 0x00 0x01 0x01 0x01 0x68 0x01 0x00 0x00 0x01 0x01 0x01 0x69 0x01 0x00 0x00 0x01 0x01 0x01 0x6a 0x01 0x00 0x00 0x01 0x01 0x01 0x6b 0x02 0x00 0x00 0x00 0x00 0x00 0x6c 0x01 0x00 0x00 0x00 0x00 0x00 0x6d 0x02 0x00 0x00 0x01 0x01 0x00 0x6e 0x00 0x00 0x00 0x01 0x00 0x00 0x6f 0x00 0x00 0x00 0x01 0x00 0x00 0x70 0x00 0x00 0x00 0x01 0x00 0x00 0x71 0x00 0x00 0x00 0x01 0x00 0x00 0x72 0x00 0x00 0x00 0x01 0x00 0x00 0x73 0x00 0x00 0x00 0x01 0x00 0x00 0x74 0x00 0x00 0x00 0x01 0x00 0x00 0x75 0x00 0x00 0x00 0x01 0x00 0x00 0x76 0x00 0x00 0x00 0x01 0x00 0x00 0x77 0x00 0x00 0x00 0x01 0x00 0x00 0x78 0x00 0x00 0x00 0x01 0x00 0x00 0x79 0x00 0x00 0x00 0x01 0x00 0x00 0x86 0x01 0x00 0x00 0x01 0x00 0x01 0x87 0x01 0x00 0x00 0x00 0x00 0x00 0x88 0x01 0x00 0x00 0x00 0x00 0x00 0x89 0x01 0x00 0x00 0x00 0x00 0x00 0x8a 0x01 0x00 0x00 0x00 0x00 0x00 0x8b 0x01 0x00 0x00 0x00 0x00 0x00 0x8c 0x01 0x00 0x00 0x01 0x00 0x00 0x8d 0x01 0x00 0x00 0x01 0x00 0x00 0x8e 0x01 0x00 0x00 0x01 0x00 0x00 0x8f 0x01 0x00 0x00 0x01 0x00 0x00 0x90 0x01 0x00 0x00 0x01 0x00 0x00 0x91 0x01 0x00 0x00 0x00 0x00 0x00 0x92 0x01 0x00 0x00 0x01 0x00 0x00 0x93 0x01 0x00 0x00 0x00 0x00 0x00 0x94 0x01 0x00 0x00 0x00 0x00 0x00 0x95 0x01 0x00 0x00 0x00 0x00 0x00 0x96 0x06 0x00 0x00 0x01 0x01 0x00 0x97 0x06 0x00 0x00 0x01 0x00 0x00 0x98 0x00 0x00 0x00 0x01 0x00 0x00 0x99 0x00 0x00 0x01 0x01 0x01 0x00 0x9a 0x00 0x01 0x00 0x01 0x00 0x00 0x9b 0x01 0x00 0x00 0x01 0x00 0x00 0x9c 0x01 0x01 0x00 0x00 0x00 0x00 0x9d 0x01 0x01 0x00 0x00 0x00 0x00 0x9e 0x01 0x01 0x00 0x00 0x00 0x00 0x9f 0x00 0x01 0x00 0x01 0x00 0x00 0xa0 0x00 0x01 0x00 0x01 0x00 0x00 0xa1 0x01 0x00 0x00 0x01 0x01 0x01 0xa2 0x01 0x00 0x00 0x01 0x01 0x01 0xa3 0x00 0x01 0x00 0x01 0x00 0x00 0xa4 0x00 0x01 0x01 0x01 0x00 0x00 0xa5 0x00 0x01 0x01 0x01 0x00 0x00 0xa6 0x00 0x00 0x00 0x01 0x00 0x00 0xa7 0x00 0x00 0x00 0x01 0x00 0x00 0xa8 0x00 0x00 0x00 0x01 0x01 0x00 0xa9 0x00 0x01 0x00 0x01 0x00 0x00 0xaa 0x00 0x01 0x00 0x01 0x00 0x00 0xab 0x00 0x00 0x00 0x01 0x00 0x00 0xac 0x00 0x01 0x01 0x01 0x00 0x00 0xad 0x00 0x01 0x00 0x01 0x00 0x00 0xae 0x00 0x01 0x01 0x01 0x00 0x00 0xaf 0x00 0x01 0x00 0x01 0x00 0x00 0xb0 0x00 0x01 0x00 0x01 0x00 0x00 0xb1 0x00 0x00 0x00 0x01 0x00 0x00 0xb2 0x00 0x00 0x00 0x01 0x00 0x00 0xb3 0x00 0x00 0x00 0x01 0x00 0x00>;
++};
++
++&mrdump_ext_rst {
++	interrupt-parent = <&pio>;
++	interrupts = <0x02 0x08 0x02 0x00>;
++	deb-gpios = <&pio 0x02 0x00>;
++	debounce = <0x7d000>;
++	status = "okay";
++};
++
++&msdc1_ins {
++	interrupt-parent = <&pio>;
++	interrupts = <0x03 0x08 0x03 0x00>;
++	status = "okay";
++};
++
++&smart_pa {
++	interrupt-parent = <&pio>;
++	interrupts = <0x07 0x08 0x07 0x00>;
++	status = "okay";
++};
++
++&irq_nfc {
++	interrupt-parent = <&pio>;
++	interrupts = <0x0a 0x04 0x0a 0x00>;
++	status = "okay";
++};
++
++&subpmic_pmu_eint {
++	interrupt-parent = <&pio>;
++	interrupts = <0x0b 0x02 0x0b 0x00>;
++	status = "okay";
++};
++
++&tcpc_pd {
++	interrupt-parent = <&pio>;
++	interrupts = <0x29 0x08 0x29 0x00>;
++	status = "okay";
++};
++
++&dsi_te {
++	interrupt-parent = <&pio>;
++	interrupts = <0x2c 0x01 0x2c 0x01>;
++	status = "okay";
++};
++
++&main_pmic {
++	interrupt-parent = <&pio>;
++	interrupts = <0x90 0x04 0x90 0x01>;
++	status = "okay";
++};
++
++&md1_sim1_hot_plug_eint {
++	compatible = "mediatek,md1_sim1_hot_plug_eint-eint";
++	interrupts = <0x00 0x08>;
++	debounce = <0x00 0x186a0>;
++	dedicated = <0x00 0x00>;
++	src_pin = <0x00 0x01>;
++	sockettype = <0x00 0x00>;
++	status = "okay";
++};
++
++&mt_pmic_vcama_ldo_reg {
++	regulator-name = "vcama";
++	regulator-default-on = <0x01>;
++	status = "okay";
++};
++
++&mt_pmic_vsim1_ldo_reg {
++	regulator-name = "vsim1";
++	regulator-default-on = <0x01>;
++	status = "okay";
++};
++
++&mt_pmic_vsim2_ldo_reg {
++	regulator-name = "vsim2";
++	regulator-default-on = <0x01>;
++	status = "okay";
++};
++
++&mt_pmic_vcamd_ldo_reg {
++	regulator-name = "vcamd";
++	regulator-default-on = <0x01>;
++	status = "okay";
++};
++
++&mt_pmic_vcamio_ldo_reg {
++	regulator-name = "vcamio";
++	regulator-default-on = <0x01>;
++	status = "okay";
++};
++
++&mt_pmic_vldo28_ldo_reg {
++	regulator-name = "vldo28";
++	regulator-default-on = <0x01>;
++	status = "okay";
++};
++
++&kd_camera_hw1 {
++	vcama-supply = <&mt_pmic_vcama_ldo_reg>;
++	vcamd_main2-supply = <&mt_pmic_vcamd_ldo_reg>;
++	vcamd-supply = <&mt_pmic_vcamd_ldo_reg>;
++	vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
++	vcamio_sub-supply = <&mt_pmic_vcamio_ldo_reg>;
++	vcamio_main2-supply = <&mt_pmic_vcamio_ldo_reg>;
++	vcamaf-supply = <&mt_pmic_vldo28_ldo_reg>;
++	vcamaf_sub-supply = <&mt_pmic_vldo28_ldo_reg>;
++	vcamaf_main2-supply = <&mt_pmic_vldo28_ldo_reg>;
++	status = "okay";
++};
++
++&touch {
++	vtouch-supply = <&mt_pmic_vldo28_ldo_reg>;
++	status = "okay";
++};
++
++&keypad {
++	mediatek,kpd-key-debounce = <0x400>;
++	mediatek,kpd-sw-pwrkey = <0x74>;
++	mediatek,kpd-hw-pwrkey = <0x08>;
++	mediatek,kpd-sw-rstkey = <0x73>;
++	mediatek,kpd-hw-rstkey = <0x11>;
++	mediatek,kpd-use-extend-type = <0x00>;
++	mediatek,kpd-hw-map-num = <0x48>;
++	mediatek,kpd-hw-init-map = <0x72 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
++	mediatek,kpd-pwrkey-eint-gpio = <0x00>;
++	mediatek,kpd-pwkey-gpio-din = <0x00>;
++	mediatek,kpd-hw-dl-key0 = <0x11>;
++	mediatek,kpd-hw-dl-key1 = <0x00>;
++	mediatek,kpd-hw-dl-key2 = <0x08>;
++	mediatek,kpd-hw-recovery-key = <0x11>;
++	mediatek,kpd-hw-factory-key = <0x00>;
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+new file mode 100644
+index 000000000..77d34b2a6
+--- /dev/null
++++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+@@ -0,0 +1,630 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Copyright (c) 2019 MediaTek Inc.
++ *
++ */
++
++#include <dt-bindings/interrupt-controller/arm-gic.h>
++#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/pinctrl/mt6761-pinfunc.h>
++#include <dt-bindings/mmc/mt6761-msdc.h>
++#include <dt-bindings/clock/mt6761-clk.h>
++#include <dt-bindings/gpio/gpio.h>
++/dts-v1/;
++/plugin/;
++
++/* chosen */
++&chosen {
++
++	/* fpga may has no lk, we need to specify display info here */
++	/* fb buffer is reserved using this dts by memory node above */
++	atag,videolfb-fb_base_h = <0x0>;
++	atag,videolfb-fb_base_l = <0x5e605000>;
++	atag,videolfb-islcmfound = <1>;
++	/* because no lk, so lcm is not inited */
++	atag,videolfb-islcm_inited = <0>;
++	atag,videolfb-fps= <6000>;
++	atag,videolfb-vramSize= <0x017bb000>;
++	atag,videolfb-lcmname= "nt35521_hd_dsi_vdo_truly_rt5081_drv";
++};
++
++&mtk_leds {
++	compatible = "mediatek,pwm-leds";
++	backlight {
++		led_mode = <5>;
++		pwms = <&disp_pwm 0 39385>;
++		pwm-names = "lcd-backlight";
++		pwm_config = <0 3 0 0 0>;
++	};
++};
++
++&odm {
++	led0:led@0 {
++		compatible = "mediatek,red";
++		led_mode = <3>;
++		data = <1>;
++		pwm_config = <0 0 0 0 0>;
++	};
++	led1:led@1 {
++		compatible = "mediatek,green";
++		led_mode = <3>;
++		data = <2>;
++		pwm_config = <0 0 0 0 0>;
++	};
++	led2:led@2 {
++		compatible = "mediatek,blue";
++		led_mode = <3>;
++		data = <3>;
++		pwm_config = <0 0 0 0 0>;
++	};
++	led3:led@3 {
++		compatible = "mediatek,jogball-backlight";
++		led_mode = <0>;
++		data = <1>;
++		pwm_config = <0 0 0 0 0>;
++	};
++	led4:led@4 {
++		compatible = "mediatek,keyboard-backlight";
++		led_mode = <0>;
++		data = <1>;
++		pwm_config = <0 0 0 0 0>;
++	};
++	led5:led@5 {
++		compatible = "mediatek,button-backlight";
++		led_mode = <0>;
++		data = <1>;
++		pwm_config = <0 0 0 0 0>;
++	};
++	led6:led@6 {
++		compatible = "mediatek,lcd-backlight";
++		led_mode = <5>;
++		data = <1>;
++		pwm_config = <0 3 0 0 0>;
++	};
++	vibrator0:vibrator@0 {
++		compatible = "mediatek,vibrator";
++		vib_timer = <25>;
++		vib_limit = <9>;
++		vib_vol= <9>;
++	};
++};
++
++&i2c2 {
++	#address-cells = <1>;
++	#size-cells = <0>;
++	clock-frequency = <400000>;
++
++	mtk-usb@60 {
++		compatible = "mediatek,mtk-usb";
++		reg = <0x60>;
++		status = "okay";
++	};
++};
++
++&i2c3 {
++	ext_buck_lp4@57 {
++		regulator-name ="ext_buck_vdd2";
++		regulator-min-microvolt = <300000>;
++		regulator-max-microvolt = <1300000>;
++		vsel_pin = <0>;
++	};
++
++	ext_buck_lp4x@50 {
++		regulator-name ="ext_buck_vddq";
++		regulator-min-microvolt = <300000>;
++		regulator-max-microvolt = <1300000>;
++		vsel_pin = <1>;
++	};
++	
++    pn544: pn544@28 {
++        compatible = "nxp,pn544";
++        reg = <0x28>;
++        //As per Hi960 mapping ex:GPIO208
++        nxp,pn544-irq = <&pio 20 0>;
++        nxp,pn544-ven = <&pio 167 2>;
++        nxp,pn544-fw-dwnld = <&pio 7 0>;
++    };
++};
++
++&i2c6 {
++	ext_buck_vgpu@55 {
++		regulator-name ="ext_buck_vgpu";
++		regulator-min-microvolt = <300000>;
++		regulator-max-microvolt = <1300000>;
++		vsel_pin = <2>;
++	};
++};
++
++&keypad {
++	pinctrl-names = "default";
++	pinctrl-0 = <&kpd_pins_default>;
++};
++
++&pio {
++	kpd_pins_default: kpdgpiodefault {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO93__FUNC_KPCOL0>;
++			bias-pull-up = <MTK_PUPD_SET_R1R0_10>;
++			output-low;
++			input-schmitt-enable;
++		};
++	};
++};
++
++
++&pe2 {
++	dcs_chg1_charger_current = <2000000>;
++	dcs_chg2_charger_current = <2000000>;
++};
++
++&pdc {
++	pd_vbus_upper_bound = <12000000>;
++	dcs_chg1_charger_current = <2000000>;
++	dcs_chg2_charger_current = <2000000>;
++};
++
++&pe4 {
++	dcs_chg1_charger_current = <2000000>;
++	dcs_chg2_charger_current = <2000000>;
++};
++
++&accdet {
++	accdet-mic-vol = <6>;
++	headset-mode-setting = <0x500 0x500 1 0x1f0 0x800 0x800 0x20 0x44>;
++	accdet-plugout-debounce = <1>;
++	accdet-mic-mode = <1>;
++	headset-eint-level-pol = <8>;
++	headset-three-key-threshold = <0 80 220 400>;
++	headset-three-key-threshold-CDD = <0 121 192 600>;
++	headset-four-key-threshold = <0 58 121 192 400>;
++
++
++	status = "okay";
++};
++
++&accdet_eint {
++	interrupt-parent = <&pio>;	
++	interrupts = <19 IRQ_TYPE_LEVEL_LOW 19 0>;	
++	deb-gpios = <&pio 19 0>;	
++	debounce = <256000>;	
++};
++
++
++&mt6370_pmu {
++	mt6370,intr_gpio_num = <11>; /* direct defined GPIO num */
++	mt6370,intr_gpio = <&pio 11 0x0>;
++};
++
++&mt6370_chg {
++	bc12_sel = <1>;
++};
++
++
++&mt6370_typec {
++	mt6370pd,intr_gpio_num = <41>; /* direct defined GPIO num */
++	mt6370pd,intr_gpio = <&pio 41 0x0>;
++};
++
++
++/* CONSYS GPIO standardization */
++&pio {
++	consys_pins_default: consys_default {
++	};
++	gpslna_pins_init: gpslna@0 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO91__FUNC_GPIO91>;
++			slew-rate = <0>;
++			bias-disable;
++			output-low;
++		};
++	};
++	gpslna_pins_oh: gpslna@1 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO91__FUNC_GPIO91>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++	gpslna_pins_ol: gpslna@2 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO91__FUNC_GPIO91>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++};
++&consys {
++	pinctrl-names = "default", "gps_lna_state_init",
++		"gps_lna_state_oh", "gps_lna_state_ol";
++	pinctrl-0 = <&consys_pins_default>;
++	pinctrl-1 = <&gpslna_pins_init>;
++	pinctrl-2 = <&gpslna_pins_oh>;
++	pinctrl-3 = <&gpslna_pins_ol>;
++	status = "okay";
++};
++/* CONSYS end */
++
++/* AUDIO GPIO standardization */
++&audgpio {
++	pinctrl-names = "aud_clk_mosi_off",
++			"aud_clk_mosi_on",
++			"aud_clk_miso_off",
++			"aud_clk_miso_on",
++			"aud_dat_mosi_off",
++			"aud_dat_mosi_on",
++			"aud_dat_miso_off",
++			"aud_dat_miso_on",
++			//"aud_smartpa_off",
++			//"aud_smartpa_on",
++            "extamp-pulllow",
++            "extamp-pullhigh";
++	pinctrl-0 = <&aud_clk_mosi_off>;
++	pinctrl-1 = <&aud_clk_mosi_on>;
++	pinctrl-2 = <&aud_clk_miso_off>;
++	pinctrl-3 = <&aud_clk_miso_on>;
++	pinctrl-4 = <&aud_dat_mosi_off>;
++	pinctrl-5 = <&aud_dat_mosi_on>;
++	pinctrl-6 = <&aud_dat_miso_off>;
++	pinctrl-7 = <&aud_dat_miso_on>;
++	//pinctrl-8 = <&aud_pins_smartpa_off>;
++	//pinctrl-9 = <&aud_pins_smartpa_on>;
++	pinctrl-8 = <&aud_pins_extamp_low>;
++    pinctrl-9 = <&aud_pins_extamp_high>;
++	status = "okay";
++};
++
++&pio {
++	aud_clk_mosi_off: aud_clk_mosi_off {
++		pins_cmd0_dat {
++			pinmux = <PINMUX_GPIO136__FUNC_GPIO136>;
++		};
++	};
++
++	aud_clk_mosi_on: aud_clk_mosi_on {
++		pins_cmd0_dat {
++			pinmux = <PINMUX_GPIO136__FUNC_AUD_CLK_MOSI>;
++		};
++	};
++
++	aud_clk_miso_off: aud_clk_miso_off {
++		pins_cmd0_dat {
++			pinmux = <PINMUX_GPIO140__FUNC_GPIO140>;
++		};
++	};
++
++	aud_clk_miso_on: aud_clk_miso_on {
++		pins_cmd0_dat {
++			pinmux = <PINMUX_GPIO140__FUNC_AUD_CLK_MISO>;
++		};
++	};
++
++	aud_dat_mosi_off: aud_dat_mosi_off {
++		pins_cmd1_dat {
++			pinmux = <PINMUX_GPIO138__FUNC_GPIO138>;
++			input-enable;
++			slew-rate = <0>;
++			bias-disable;
++		};
++		pins_cmd2_dat {
++			pinmux = <PINMUX_GPIO139__FUNC_GPIO139>;
++			input-enable;
++			slew-rate = <0>;
++			bias-disable;
++		};
++	};
++
++	aud_dat_mosi_on: aud_dat_mosi_on {
++		pins_cmd1_dat {
++			pinmux = <PINMUX_GPIO138__FUNC_AUD_DAT_MOSI0>;
++		};
++		pins_cmd2_dat {
++			pinmux = <PINMUX_GPIO139__FUNC_AUD_DAT_MOSI1>;
++		};
++	};
++
++	aud_dat_miso_off: aud_dat_miso_off {
++		pins_cmd1_dat {
++			pinmux = <PINMUX_GPIO142__FUNC_GPIO142>;
++			input-enable;
++			slew-rate = <0>;
++			bias-disable;
++		};
++		pins_cmd2_dat {
++			pinmux = <PINMUX_GPIO143__FUNC_GPIO143>;
++			input-enable;
++			slew-rate = <0>;
++			bias-disable;
++		};
++	};
++
++	aud_dat_miso_on: aud_dat_miso_on {
++		pins_cmd1_dat {
++			pinmux = <PINMUX_GPIO142__FUNC_AUD_DAT_MISO0>;
++		};
++		pins_cmd2_dat {
++			pinmux = <PINMUX_GPIO143__FUNC_AUD_DAT_MISO1>;
++		};
++	};
++
++/*	aud_pins_smartpa_off: aud_pins_smartpa_off {
++		pins_cmd0_dat {
++			pinmux = <PINMUX_GPIO17__FUNC_GPIO17>;
++		};
++		pins_cmd1_dat {
++			pinmux = <PINMUX_GPIO18__FUNC_GPIO18>;
++		};
++		pins_cmd2_dat {
++			pinmux = <PINMUX_GPIO19__FUNC_GPIO19>;
++		};
++		pins_cmd3_dat {
++			pinmux = <PINMUX_GPIO20__FUNC_GPIO20>;
++		};
++	};
++
++	aud_pins_smartpa_on: aud_pins_smartpa_on {
++		pins_cmd0_dat {
++			pinmux = <PINMUX_GPIO17__FUNC_I2S0_DI>;
++		};
++		pins_cmd1_dat {
++			pinmux = <PINMUX_GPIO18__FUNC_I2S3_BCK>;
++		};
++		pins_cmd2_dat {
++			pinmux = <PINMUX_GPIO19__FUNC_I2S3_LRCK>;
++		};
++		pins_cmd3_dat {
++			pinmux = <PINMUX_GPIO20__FUNC_I2S3_DO>;
++		};
++	};
++*/	       
++       
++       aud_pins_extamp_low: extamp@0 {
++               pins_cmd_dat {
++                       pinmux = <PINMUX_GPIO152__FUNC_GPIO152>;
++                       slew-rate = <1>;
++                       output-low;
++               };
++       };
++      
++         aud_pins_extamp_high: extamp@1 {
++               pins_cmd_dat {
++                       pinmux = <PINMUX_GPIO152__FUNC_GPIO152>;
++                       slew-rate = <1>;
++                       output-high;
++               };
++       };
++
++ };
++/* AUDIO end */
++&spi1 {
++/*
++    it8951@0 {
++        compatible = "ite,it8951";
++        reg = <0>;
++        spi-max-frequency = <18000000>;
++        ite,reset-gpio = <&pio 163 GPIO_ACTIVE_LOW>;
++        //ite,irq-gpio = <&pio 22 0x02>;
++        ite,ready-gpio = <&pio 165 0x02>;
++        //ite,cs-gpio = <&pio 26 0x02>;
++        ite,3v3-gpio = <&pio 164 0x02>;
++        //ite,1v8-gpio = <&pio 165 0x02>;
++        vio-supply = <&mt_pmic_vcn18_ldo_reg>;
++        status = "okay";
++    };
++    */
++    eink_spi@0 {
++        compatible = "eink,wd043wc5";
++        reg = <0>;
++        spi-max-frequency = <18000000>;
++        eink,reset-gpio = <&pio 163 GPIO_ACTIVE_LOW>;
++        eink,busy-gpio = <&pio 165 0x02>;
++        eink,3v3-gpio = <&pio 164 0x02>;
++        vio-supply = <&mt_pmic_vcn18_ldo_reg>;
++        status = "okay";
++    };
++};
++
++/*Start added by chipone for fingerprint*/
++&spi0{
++      status = "okay";
++      #address-cells = <1> ;
++      #size-cells = <0> ;
++      chipone_fpsensor{
++        compatible = "mediatek,chipone_fpsensor";    /*set spi->modalias*/
++        reg = <0>;    /*set spi->chip_select must*/
++        spi-max-frequency = <8000000>;    /*set spi->max_speed_hz must*/
++        /*other infromation*/
++        /*spi-cpha;*/    /*set cpha=1, optional*/
++        /*spi-cpol;*/    /*set cpol=1, optional*/
++        /*spi-cs-high;*/    /*set cs active level=1, optional*/
++        /*spi-3wire;*/    /*set no-tx or no-rx, optional*/
++        /*spi-lsb-first;*/    /*set lsb-first transfer, optional*/
++    };
++};
++&pio {
++    finger_rst_mode_low: finger_rst_low {
++        pins_cmd_dat {
++	pinmux = <PINMUX_GPIO153__FUNC_GPIO153>;
++            slew-rate = <1>;
++            output-low;
++        };
++    };
++    finger_rst_mode_high: finger_rst_high {
++        pins_cmd_dat {
++	pinmux = <PINMUX_GPIO153__FUNC_GPIO153>;
++            slew-rate = <1>;
++            output-high;
++        };
++    };
++	finger_eint_as_int: finger_eint {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO15__FUNC_GPIO15>;
++			slew-rate = <0>;
++			bias-disable;
++			//bias-pull-low = <0>;
++		};
++	};
++	finger_eint_in_low: finger_eint_low {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO15__FUNC_GPIO15>;
++			slew-rate = <0>;
++			bias-pull-down = <0>;
++		};
++	};
++	finger_eint_in_float: finger_eint_float {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO15__FUNC_GPIO15>;
++			slew-rate = <0>;
++			bias-disable;
++		};
++	};	
++	
++};
++&icnfpsensor{	
++	pinctrl-names = "finger_rst_low","finger_rst_high",
++                    "finger_eint","finger_eint_low","finger_eint_float";
++	pinctrl-0 = <&finger_rst_mode_low>;
++	pinctrl-1 = <&finger_rst_mode_high>;
++	pinctrl-2 = <&finger_eint_as_int>;
++	pinctrl-3 = <&finger_eint_in_low>;
++	pinctrl-4 = <&finger_eint_in_float>;
++	status = "okay";
++};
++
++&icnfpsensor {
++	interrupt-parent = <&pio>;
++	interrupts = <15 IRQ_TYPE_EDGE_RISING 15 0>;
++	debounce = <15 0>;
++	status = "okay";
++};
++/*End added by chipone for fingerprint*/
++
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/linux-event-codes.h>
++/*
++&gpio_keys {
++       user1 {
++               label = "hall int";
++               gpios = <&pio 1 GPIO_ACTIVE_HIGH>;
++               gpio-keys,wakeup;
++               linux,code = <KEY_F1>;
++               linux,input-type = <EV_KEY>;
++               debounce-interval = <10>;
++    };
++};
++*/
++&host_power {
++	host-power = <&pio 171 0x0>;
++};
++
++&irqkey_drv {
++	interrupt-parent = <&pio>;
++	interrupts = <1 IRQ_TYPE_EDGE_FALLING 1 0>;
++	pin1-gpios = <&pio 1 0>;
++	
++	io-channels = <&auxadc 4>;		
++	io-channel-names = "adc-channel";
++	
++	cust-mic-sel = <&pio 176 0>;
++	//simsel-ldo-pin9 = <&pio 9 0>;
++	debounce = <100>;
++	pinctrl-names = "key_pin1_as_int", "gpio173_mic_ldo_output0", "gpio173_mic_ldo_output1", "gpio168_camera_ldo_output0", "gpio168_camera_ldo_output1";
++	pinctrl-0 = <&key_pins_1_as_int>;
++	pinctrl-1 = <&gpio_173_mic_ldo_output0>;
++	pinctrl-2 = <&gpio_173_mic_ldo_output1>;
++	pinctrl-3 = <&gpio_168_camera_ldo_output0>;
++	pinctrl-4 = <&gpio_168_camera_ldo_output1>;
++
++	status = "okay";
++};
++&pio {	
++	key_pins_1_as_int: key_pins1asint@0 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO1__FUNC_GPIO1>;
++			slew-rate = <0>;
++			//bias-pull-up = <11>;
++			bias-disable;
++		};
++	};
++
++	gpio_168_camera_ldo_output0: gpio168_cameraldo_output0@1 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO168__FUNC_GPIO168>;
++			slew-rate = <1>;
++			output-low;
++		};
++	};
++	gpio_168_camera_ldo_output1: gpio168_cameraldo_output1@2 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO168__FUNC_GPIO168>;
++			slew-rate = <1>;
++			output-high;
++		};
++	};
++
++	gpio_173_mic_ldo_output0: gpio173_micldo_output0@3 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO173__FUNC_GPIO173>;
++			slew-rate = <1>;
++			bias-disable;
++			output-low;
++		};
++	};
++	gpio_173_mic_ldo_output1: gpio173_micldo_output1@4 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO173__FUNC_GPIO173>;
++			slew-rate = <1>;
++			bias-disable;
++			output-high;
++		};
++	};	
++
++        spi3_pins_default: spi3_pindefault{
++                pins_dat {
++                        pinmux = <PINMUX_GPIO21__FUNC_SPI3_MI>,
++                                <PINMUX_GPIO22__FUNC_SPI3_CSB>,
++                                <PINMUX_GPIO23__FUNC_SPI3_MO>,
++                                <PINMUX_GPIO24__FUNC_SPI3_CLK>;
++                        bias-disable;
++                };
++	};
++};
++
++&spi3 {
++    p61@0 {
++        compatible = "nxp,p61";
++        reg = <0>;
++        nxp,p61-irq = <&pio 20 0>;
++        nxp,p61-rst = <&pio 167 0>;
++
++        spi-max-frequency = <2000000>;
++        nxp,nfcc = "3-0028";
++        pinctrl-names = "default";
++        pinctrl-0 = <&spi3_pins_default>;
++
++    };
++};
++
++
++/* There is no panel on the DSI port: the e-ink is drawn by kompakt-eink (drivers/gpu/drm/tiny). */
++&dsi0 {
++	status = "disabled";
++};
++
++&odm {
++	kompakt_eink: kompakt-eink {
++		compatible = "mudita,kompakt-eink";
++	};
++};
++
++#include <Kompakt/cust.dtsi>
++#include "mediatek/cust_mt6761_camera.dtsi"
++#include "mediatek/cust_mt6761_touch_720x1280.dtsi"
++/*End of this file, DO NOT ADD ANYTHING HERE*/
++
++/* MediaTek's 5.10 LK fills these in; this phone's 4.19 LK puts them in /chosen as emi_info,* instead */
++&emicen {
++	ch_cnt = <1>;
++	rk_cnt = <2>;
++	rk_size = /bits/ 64 <0x80000000 0x40000000>;
++};
+diff --git a/arch/arm64/boot/dts/mediatek/Makefile b/arch/arm64/boot/dts/mediatek/Makefile
+index a3a8db277..cd5ceaa3b 100644
+--- a/arch/arm64/boot/dts/mediatek/Makefile
++++ b/arch/arm64/boot/dts/mediatek/Makefile
+@@ -14,3 +14,5 @@ dtb-$(CONFIG_ARCH_MEDIATEK) += mt8173-evb.dtb
+ dtb-$(CONFIG_ARCH_MEDIATEK) += mt8183-evb.dtb
+ dtb-$(CONFIG_ARCH_MEDIATEK) += mt8183-kukui-krane-sku176.dtb
+ dtb-$(CONFIG_ARCH_MEDIATEK) += mt8516-pumpkin.dtb
++dtb-$(CONFIG_ARCH_MEDIATEK) += mt6761.dtb
++dtb-$(CONFIG_ARCH_MEDIATEK) += Kompakt.dtb
+diff --git a/arch/arm64/boot/dts/mediatek/bat_setting/mt6761_battery_prop.dtsi b/arch/arm64/boot/dts/mediatek/bat_setting/mt6761_battery_prop.dtsi
+index cd133ab55..a44ef9bdc 100644
+--- a/arch/arm64/boot/dts/mediatek/bat_setting/mt6761_battery_prop.dtsi
++++ b/arch/arm64/boot/dts/mediatek/bat_setting/mt6761_battery_prop.dtsi
+@@ -8,7 +8,7 @@
+ &mtk_gauge {
+ 	DIFFERENCE_FULLOCV_ITH = <(200)>;
+ 	/* Charging termination current */
+-	SHUTDOWN_1_TIME = <(30)>;
++	SHUTDOWN_1_TIME = <(10)>;
+ 	/* If ui_soc shows 1% more than X minites, system will shutdown */
+ 	KEEP_100_PERCENT = <(1)>;
+ 	R_FG_VALUE = <(10)>;
+diff --git a/arch/arm64/boot/dts/mediatek/cust_mt6761_camera.dtsi b/arch/arm64/boot/dts/mediatek/cust_mt6761_camera.dtsi
+index d13b1346b..e441ea862 100644
+--- a/arch/arm64/boot/dts/mediatek/cust_mt6761_camera.dtsi
++++ b/arch/arm64/boot/dts/mediatek/cust_mt6761_camera.dtsi
+@@ -120,20 +120,22 @@ pins_cmd_dat {
+ 			output-high;
+ 		};
+ 	};
++/*
+ 	camera_pins_cam_ldo_rear_vcamd_0: cam0@vcamd0 {
+ 		pins_cmd_dat {
+-			pinmux = <PINMUX_GPIO88__FUNC_GPIO88>;
++			pinmux = <PINMUX_GPIO168__FUNC_GPIO168>;
+ 			slew-rate = <1>;
+ 			output-low;
+ 		};
+ 	};
+ 	camera_pins_cam_ldo_rear_vcamd_1: cam0@vcamd1 {
+ 		pins_cmd_dat {
+-			pinmux = <PINMUX_GPIO88__FUNC_GPIO88>;
++			pinmux = <PINMUX_GPIO168__FUNC_GPIO168>;
+ 			slew-rate = <1>;
+ 			output-high;
+ 		};
+ 	};
++*/
+ 	camera_pins_cam_ldo_sub_vcamd_0: cam1@vcamd0 {
+ 		pins_cmd_dat {
+ 			pinmux = <PINMUX_GPIO170__FUNC_GPIO170>;
+@@ -195,8 +197,10 @@ &kd_camera_hw1 {
+ 			"cam2_rst1",
+ 			"cam2_pnd0",
+ 			"cam2_pnd1",
+-			"cam0_vcamd_on",
+-			"cam0_vcamd_off",
++/*
++			"cam0_vcama_on",
++			"cam0_vcama_off",
++*/
+ 			"cam1_vcamd_on",
+ 			"cam1_vcamd_off",
+ 			"cam1_vcama_on",
+@@ -223,8 +227,10 @@ &kd_camera_hw1 {
+ 	pinctrl-10 = <&camera_pins_cam2_rst1>;
+ 	pinctrl-11 = <&camera_pins_cam2_pnd0>;
+ 	pinctrl-12 = <&camera_pins_cam2_pnd1>;
++/*
+ 	pinctrl-13 = <&camera_pins_cam_ldo_rear_vcamd_1>;
+ 	pinctrl-14 = <&camera_pins_cam_ldo_rear_vcamd_0>;
++*/
+ 	pinctrl-15 = <&camera_pins_cam_ldo_sub_vcamd_1>;
+ 	pinctrl-16 = <&camera_pins_cam_ldo_sub_vcamd_0>;
+ 	pinctrl-17 = <&camera_pins_cam_ldo_sub_vcama_1>;
+@@ -239,7 +245,7 @@ &kd_camera_hw1 {
+ 	pinctrl-26 = <&camera_pins_cam2_mclk_off>;
+ 
+ 	cam0_vcama-supply = <&mt_pmic_vcama_ldo_reg>;
+-	cam2_vcamd-supply = <&mt_pmic_vcamd_ldo_reg>;
++	cam0_vcamd-supply = <&mt_pmic_vcamd_ldo_reg>;
+ 	cam0_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
+ 	cam1_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
+ 	cam2_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
+diff --git a/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi b/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi
+index c166304be..cbca17322 100644
+--- a/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi
++++ b/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi
+@@ -289,7 +289,7 @@ &mmc1 {
+ 	sd-uhs-sdr104;
+ 	sd-uhs-ddr50;
+ 	cd-debounce-delay-ms = <0>;
+-	cd-gpios = <&pio 1 GPIO_ACTIVE_LOW>;
++	cd-gpios = <&pio 3 GPIO_ACTIVE_HIGH>;
+ 	vmmc-supply = <&mt_pmic_vmch_ldo_reg>;
+ 	vqmmc-supply = <&mt_pmic_vmc_ldo_reg>;
+ 	no-mmc;
+diff --git a/arch/arm64/boot/dts/mediatek/cust_mt6761_touch_720x1280.dtsi b/arch/arm64/boot/dts/mediatek/cust_mt6761_touch_720x1280.dtsi
+index 479af2d9c..d631c5bac 100644
+--- a/arch/arm64/boot/dts/mediatek/cust_mt6761_touch_720x1280.dtsi
++++ b/arch/arm64/boot/dts/mediatek/cust_mt6761_touch_720x1280.dtsi
+@@ -7,30 +7,25 @@
+ /* TOUCH start */
+ &i2c0 {
+ 	clock-frequency = <400000>;
+-	pinctrl-names = "default", "ts_int_active",
+-		"ts_reset_active", "ts_int_suspend",
+-		"ts_reset_suspend", "ts_i2c_mode",
+-		"ts_eint_high";
+-	pinctrl-0 = <&ctp_pins_default>;
+-	pinctrl-1 = <&ctp_ts_int_active>;
+-	pinctrl-2 = <&ctp_ts_reset_active>;
+-	pinctrl-3 = <&ctp_ts_int_suspend>;
+-	pinctrl-4 = <&ctp_ts_reset_suspend>;
+-	pinctrl-5 = <&ctp_ts_i2c_mode>;
+-	pinctrl-6 = <&ctp_ts_int_as_gpio>;
+ 
+ 	gt1151@14 {
+-		compatible = "goodix,gt1151";
+-		reg = <0x14>;
+-		status = "okay";
++ 		compatible = "goodix,gt1151";
++ 		reg = <0x14>;
++		status = "disable";
+ 	};
++
++	focaltech@38 {
++		compatible = "mediatek,cap_touch";
++		reg = <0x38>;
++ 		status = "okay";
++ 	};
+ };
+ 
+ &touch {
+-	tpd-resolution = <720 1280>;
+-	lcm-resolution = <720 1280>;
++	tpd-resolution = <480 800>;
++	lcm-resolution = <480 800>;
+ 	tpd-cfg-version = "config17";
+-	tpd-max-touch-num = <10>;
++	tpd-max-touch-num = <5>;
+ 	interrupt-parent = <&pio>;
+ 	interrupts = <0 IRQ_TYPE_EDGE_FALLING 0 0>;
+ 	goodix,eint-gpio = <&pio 0 0x0>;
+@@ -38,13 +33,31 @@ &touch {
+ 	vtouch-supply = <&mt_pmic_vldo28_ldo_reg>;
+ 
+ 	/* Rotate cord when open blew lables */
+-	/*goodix,x2x;*/
+-	/*goodix,y2y;*/
++	goodix,x2x;
++	goodix,y2y;
++	
++	use-tpd-button = <1>; // if has key(s)
++	tpd-key-num = <3>; // key number
++	// key codes: KEY_MENU, KEY_HOMEPAGE,KEY_BACK
++	// you can find the definition in dts/include/dt-bindings/input/input.h
++	tpd-key-local= <158 172 580 0>;
++	tpd-key-dim-local = <80 900 50 30 240 900 50 30 400 900 50 30 0 0 0 0>;
+ 
+ 	tpd-filter-enable = <1>;
+-	tpd-filter-pixel-density = <106>;
++	tpd-filter-pixel-density = <146>;
+ 	tpd-filter-custom-prameters = <0 0 0 0 0 0 0 0 0 0 0 0>;
+ 	tpd-filter-custom-speed = <0 0 0>;
++	pinctrl-names = "default", "ts_int_active",
++		"ts_reset_active", "ts_int_suspend",
++		"ts_reset_suspend", "ts_i2c_mode",
++		"ts_eint_high";
++	pinctrl-0 = <&ctp_pins_default>;
++	pinctrl-1 = <&ctp_ts_int_active>;
++	pinctrl-2 = <&ctp_ts_reset_active>;
++	pinctrl-3 = <&ctp_ts_int_suspend>;
++	pinctrl-4 = <&ctp_ts_reset_suspend>;
++	pinctrl-5 = <&ctp_ts_i2c_mode>;
++	pinctrl-6 = <&ctp_ts_int_as_gpio>;
+ 	status = "okay";
+ };
+ 
+diff --git a/arch/arm64/boot/dts/mediatek/mt6357.dtsi b/arch/arm64/boot/dts/mediatek/mt6357.dtsi
+index 5d4bd6aaa..feb32bcde 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6357.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6357.dtsi
+@@ -31,6 +31,8 @@ accdet: accdet {
+ 		accdet-mic-mode = <1>;
+ 		/* eint_level_trigger: 8,LEVEL_LOW(DEF) ;4,LV_HIGH;others,LV_LOW */
+ 		headset-eint-level-pol = <8>;
++		headset-use-ap-eint = <1>;
++		headset-eint-num = <1>;
+ 		/*0--MD_MAX--UP_MAX--DW_MAX*/
+ 		headset-three-key-threshold = <0 80 220 400>;
+ 		headset-three-key-threshold-CDD = <0 121 192 600>;
+@@ -40,6 +42,9 @@ accdet: accdet {
+ 		io-channel-names = "pmic_accdet";
+ 		nvmem = <&pmic_efuse>;
+ 		nvmem-names = "mt63xx-accdet-efuse";
++		pinctrl-names = "default", "state_eint_as_int";
++		pinctrl-0 = <&accdet_pins_default>;
++		pinctrl-1 = <&accdet_pins_eint_as_int>;
+ 		status = "okay";
+ 	};
+ 
+@@ -519,3 +524,15 @@ clock_buffer_ctrl: clock_buffer_ctrl {
+ 	};
+ 
+ };
++
++&pio {
++	accdet_pins_default: accdetdefault {
++	};
++	accdet_pins_eint_as_int: accdeteint@0 {
++		pins_cmd_dat {
++			pinmux = <PINMUX_GPIO19__FUNC_GPIO19>;
++			slew-rate = <0>;
++			bias-disable;
++		};
++	};
++};
+diff --git a/arch/arm64/boot/dts/mediatek/mt6370.dtsi b/arch/arm64/boot/dts/mediatek/mt6370.dtsi
+index 4d931302e..2edc483ca 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6370.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6370.dtsi
+@@ -72,7 +72,7 @@ mt6370_chg: charger {
+ 			ichg = <2000000>;       /* uA */
+ 			aicr = <500000>;        /* uA */
+ 			mivr = <4400000>;       /* uV */
+-			cv = <4350000>;         /* uA */
++			cv = <4450000>;         /* uA */
+ 			ieoc = <150000>;        /* uA */
+ 			safety_timer = <12>;    /* hour */
+ 			dc_wdt = <4000000>;     /* us */
+@@ -255,9 +255,15 @@ dfp_d {
+ 
+ 		mt6370_backlight: backlight {
+ 			compatible = "mediatek,mt6370-backlight";
+-			default-brightness = <512>;
++			/* Kompakt: Mudita's 4.19 values (205 of 2047, linear, PWM in) */
++			max-brightness = <205>;
++			default-brightness = <205>;
+ 			mediatek,bled-channel-use = /bits/ 8 <15>;
+-			mediatek,bled-exponential-mode-enable;
++			mediatek,bled-pwm-enable;
++			mediatek,bled-pwm-hys-enable;
++			mediatek,bled-pwm-hys-input-th-steps = /bits/ 8 <1>;
++			mediatek,bled-ovp-microvolt = <29000000>;
++			mediatek,bled-ocp-microamp = <1500000>;
+ 		};
+ 
+ 		indicator {
+@@ -265,25 +271,23 @@ indicator {
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 
+-			multi-led@0 {
++			led@0 {
+ 				reg = <0>;
+-				function = LED_FUNCTION_INDICATOR;
+-				color = <LED_COLOR_ID_RGB>;
++				label = "red";
++				color = <LED_COLOR_ID_RED>;
++				led-max-microamp = <24000>;
++			};
++			led@1 {
++				reg = <1>;
++				label = "green";
++				color = <LED_COLOR_ID_GREEN>;
++				led-max-microamp = <24000>;
++			};
++			led@2 {
++				reg = <2>;
++				label = "blue";
++				color = <LED_COLOR_ID_BLUE>;
+ 				led-max-microamp = <24000>;
+-				#address-cells = <1>;
+-				#size-cells = <0>;
+-				led@0 {
+-					reg = <0>;
+-					color = <LED_COLOR_ID_RED>;
+-				};
+-				led@1 {
+-					reg = <1>;
+-					color = <LED_COLOR_ID_GREEN>;
+-				};
+-				led@2 {
+-					reg = <2>;
+-					color = <LED_COLOR_ID_BLUE>;
+-				};
+ 			};
+ 			led@3 {
+ 				reg = <3>;
+@@ -304,8 +308,9 @@ led@0 {
+ 				function = LED_FUNCTION_FLASH;
+ 				color = <LED_COLOR_ID_WHITE>;
+ 				function-enumerator = <1>;
+-				led-max-microamp = <200000>;
+-				flash-max-microamp = <500000>;
++				/* Mudita: torch_cur, strobe_cur, strobe_timeout of mt6370_pmu_fled1 */
++				led-max-microamp = <300000>;
++				flash-max-microamp = <1200000>;
+ 				flash-max-timeout-us = <2400000>;
+ 				type = <0>;
+ 				ct = <0>;
+@@ -322,9 +327,10 @@ led@1 {
+ 				function = LED_FUNCTION_FLASH;
+ 				color = <LED_COLOR_ID_WHITE>;
+ 				function-enumerator = <2>;
++				/* ... and of mt6370_pmu_fled2 */
+ 				led-max-microamp = <200000>;
+-				flash-max-microamp = <500000>;
+-				flash-max-timeout-us = <1024000>;
++				flash-max-microamp = <1000000>;
++				flash-max-timeout-us = <1200000>;
+ 				type = <0>;
+ 				ct = <1>;
+ 				part = <0>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index a05ec58b3..588840f86 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -1261,6 +1261,14 @@ touch: touch {
+ 		compatible = "goodix,touch";
+ 	};
+ 
++	accdet_eint: accdet_eint {
++		compatible = "mtk,accdet_eint";
++	};
++
++	irqkey_drv: irqkey_drv {
++		compatible = "new-mobi,irq_key_drv";
++	};
++
+ 	goodix_fp: fingerprint {
+ 		compatible = "mediatek,goodix-fp";
+ 	};
+@@ -3564,6 +3572,16 @@ flashlight_core: flashlight_core {
+ 		compatible = "mediatek,flashlight_core";
+ 	};
+ 
++	host_power:host_power {
++		compatible = "mediatek,host_power";
++	};
++
++	/*add by chipone start*/
++	icnfpsensor:icnfpsensor@0 {
++		compatible = "mediatek,icnfpsensor";
++	};
++	/*add by chipone end*/
++	
+ 	flashlights_mt6370: flashlights_mt6370 {
+ 		compatible = "mediatek,flashlights_mt6370";
+ 		decouple = <0>;
+@@ -3821,17 +3839,17 @@ lk_charger: lk_charger {
+ 		enable_pe_plus;
+ 		enable_pd20_reset;
+ 		power_path_support;
+-		max_charger_voltage = <6500000>;
++		max_charger_voltage = <10000000>;
+ 		fast_charge_voltage = <3000000>;
+ 
+ 		/* charging current */
+-		usb_charger_current = <500000>;
+-		ac_charger_current = <2050000>;
+-		ac_charger_input_current = <3200000>;
+-		non_std_ac_charger_current = <500000>;
++		usb_charger_current = <3000000>;
++		ac_charger_current = <1980000>;
++		ac_charger_input_current = <2050000>;
++		non_std_ac_charger_current = <1980000>;
+ 		charging_host_charger_current = <1500000>;
+ 		ta_ac_charger_current = <3000000>;
+-		pd_charger_current = <500000>;
++		pd_charger_current = <3000000>;
+ 
+ 		/* battery temperature protection */
+ 		temp_t4_threshold = <50>;
+@@ -3843,10 +3861,10 @@ pe: pe {
+ 		compatible = "mediatek,charger,pe";
+ 		gauge = <&mtk_gauge>;
+ 
+-		ta_12v_support;
++		/*ta_12v_support;*/
+ 		ta_9v_support;
+ 
+-		pe_ichg_level_threshold = <1000000>; /* uA */
++		pe_ichg_level_threshold = <3000000>; /* uA */
+ 		ta_start_battery_soc = <0>;
+ 		ta_stop_battery_soc = <85>;
+ 		min_charger_voltage = <4600000>;
+@@ -3877,8 +3895,8 @@ pe2: pe2 {
+ 
+ 		/* dual charger in series */
+ 		dcs_input_current = <3200000>;
+-		dcs_chg1_charger_current = <1500000>;
+-		dcs_chg2_charger_current = <1500000>;
++		dcs_chg1_charger_current = <3000000>;
++		dcs_chg2_charger_current = <3000000>;
+ 
+ 		dual_polling_ieoc = <450000>;
+ 		slave_mivr_diff = <100000>;
+@@ -3902,8 +3920,8 @@ pdc: pdc {
+ 
+ 		/* dual charger in series */
+ 		dcs_input_current = <3200000>;
+-		dcs_chg1_charger_current = <1500000>;
+-		dcs_chg2_charger_current = <1500000>;
++		dcs_chg1_charger_current = <3000000>;
++		dcs_chg2_charger_current = <3000000>;
+ 
+ 		/* dual charger */
+ 		dual_polling_ieoc = <450000>;
+@@ -3934,8 +3952,8 @@ pe4: pe4 {
+ 
+ 		/* dual charger in series*/
+ 		dcs_input_current = <3200000>;
+-		dcs_chg1_charger_current = <1500000>;
+-		dcs_chg2_charger_current = <1500000>;
++		dcs_chg1_charger_current = <3000000>;
++		dcs_chg2_charger_current = <3000000>;
+ 
+ 		dual_polling_ieoc = <450000>;
+ 		slave_mivr_diff = <100000>;
+@@ -3953,8 +3971,8 @@ charger: charger {
+ 
+ 		/* common */
+ 		battery_cv = <4350000>;
+-		max_charger_voltage = <6500000>;
+-		min_charger_voltage = <4600000>;
++		max_charger_voltage = <10000000>;
++		min_charger_voltage = <4400000>;
+ 
+ 		/* sw jeita */
+ 		/* enable_sw_jeita; */
+@@ -3985,15 +4003,15 @@ charger: charger {
+ 
+ 		/* charging current */
+ 		usb_charger_current = <500000>;
+-		ac_charger_current = <2050000>;
+-		ac_charger_input_current = <3200000>;
++		ac_charger_current = <1980000>;
++		ac_charger_input_current = <2050000>;
+ 		charging_host_charger_current = <1500000>;
+ 
+ 		/* dynamic mivr */
+ 		enable_dynamic_mivr;
+ 		min_charger_voltage_1 = <4400000>;
+ 		min_charger_voltage_2 = <4200000>;
+-		max_dmivr_charger_current = <1800000>;
++		max_dmivr_charger_current = <2000000>;
+ 
+ 		/* fast charging algo support indicator */
+ 		enable_fast_charging_indicator;
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+new file mode 100644
+index 000000000..d80af2bd7
+--- /dev/null
++++ b/arch/arm64/configs/kompakt.config
+@@ -0,0 +1,14 @@
++# Kompakt, on top of gki_defconfig and k61v1_64_bsp_k510_defconfig:
++#   make gki_defconfig k61v1_64_bsp_k510_defconfig kompakt.config
++CONFIG_LOCALVERSION="-android12-9-kompakt"
++CONFIG_TOUCHSCREEN_MTK_TOUCH=""
++CONFIG_TOUCHSCREEN_FT5446U=y
++CONFIG_MTK_FINGERPRINT_SUPPORT=y
++CONFIG_DRM_KOMPAKT_EINK=y
++CONFIG_DRM_FBDEV_EMULATION=y
++CONFIG_MUDITA_EINK=m
++CONFIG_PANEL_EINK_ED043WC5=y
++CONFIG_MUDITA_EINK_TCORR=11
++CONFIG_MUDITA_BATTERY_MONITOR=y
++CONFIG_LEDS_TRIGGER_TIMER=y
++CONFIG_LEDS_MT6370_RGB=m

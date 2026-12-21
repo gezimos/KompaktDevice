@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 00:40:30 -0800
+Subject: [PATCH 8/8] Kompakt: 5.10-only DT labels in the base dtb
+
+LK applies the dtbo to its own 4.19 dtb as well and panics in a loop when
+a label is missing there. Edit mtk_leds, disp_pwm, dsi0 and emicen in
+mt6761.dts, which only the kernel gets.
+---
+ arch/arm64/boot/dts/mediatek/Kompakt.dts | 32 ------------------------
+ arch/arm64/boot/dts/mediatek/mt6761.dts  | 26 +++++++++++++++++++
+ 2 files changed, 26 insertions(+), 32 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+index cb1c5effb..d83ecc8e6 100644
+--- a/arch/arm64/boot/dts/mediatek/Kompakt.dts
++++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+@@ -28,19 +28,6 @@ &chosen {
+ 	atag,videolfb-lcmname= "nt35521_hd_dsi_vdo_truly_rt5081_drv";
+ };
+ 
+-&mtk_leds {
+-	compatible = "mediatek,pwm-leds";
+-	backlight {
+-		led_mode = <5>;
+-		/* 4096 cycles at 26 MHz (4.19: 1024 at div 3), a 12-bit period at 6.35 kHz. The 26 MHz is assumed: check clk_get_rate of the PWM clock at the first boot. */
+-		pwms = <&disp_pwm 0 157538>;
+-		pwm-names = "lcd-backlight";
+-		max-hw-brightness = <255>;
+-		kompakt,square-law-duty = <2040>;
+-		pwm_config = <0 3 0 0 0>;
+-	};
+-};
+-
+ &odm {
+ 	led0:led@0 {
+ 		compatible = "mediatek,red";
+@@ -154,7 +141,6 @@ pins_cmd_dat {
+ 	};
+ };
+ 
+-
+ &pe2 {
+ 	dcs_chg1_charger_current = <2000000>;
+ 	dcs_chg2_charger_current = <2000000>;
+@@ -181,7 +167,6 @@ &accdet {
+ 	headset-three-key-threshold-CDD = <0 121 192 600>;
+ 	headset-four-key-threshold = <0 58 121 192 400>;
+ 
+-
+ 	status = "okay";
+ };
+ 
+@@ -192,7 +177,6 @@ &accdet_eint {
+ 	debounce = <256000>;	
+ };
+ 
+-
+ &mt6370_pmu {
+ 	mt6370,intr_gpio_num = <11>; /* direct defined GPIO num */
+ 	mt6370,intr_gpio = <&pio 11 0x0>;
+@@ -202,13 +186,11 @@ &mt6370_chg {
+ 	bc12_sel = <1>;
+ };
+ 
+-
+ &mt6370_typec {
+ 	mt6370pd,intr_gpio_num = <41>; /* direct defined GPIO num */
+ 	mt6370pd,intr_gpio = <&pio 41 0x0>;
+ };
+ 
+-
+ /* CONSYS GPIO standardization */
+ &pio {
+ 	consys_pins_default: consys_default {
+@@ -501,7 +483,6 @@ &icnfpsensor {
+ };
+ /*End added by chipone for fingerprint*/
+ 
+-
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/input/linux-event-codes.h>
+ /*
+@@ -608,12 +589,6 @@ p61@0 {
+     };
+ };
+ 
+-
+-/* There is no panel on the DSI port: the e-ink is drawn by kompakt-eink (drivers/gpu/drm/tiny). */
+-&dsi0 {
+-	status = "disabled";
+-};
+-
+ &odm {
+ 	kompakt_eink: kompakt-eink {
+ 		compatible = "mudita,kompakt-eink";
+@@ -625,13 +600,6 @@ kompakt_eink: kompakt-eink {
+ #include "mediatek/cust_mt6761_touch_720x1280.dtsi"
+ /*End of this file, DO NOT ADD ANYTHING HERE*/
+ 
+-/* MediaTek's 5.10 LK fills these in; this phone's 4.19 LK puts them in /chosen as emi_info,* instead */
+-&emicen {
+-	ch_cnt = <1>;
+-	rk_cnt = <2>;
+-	rk_size = /bits/ 64 <0x80000000 0x40000000>;
+-};
+-
+ /* low while the Qi receiver supplies VBUS (4.19 read it as global GPIO 77, which was GPIO4) */
+ &charger {
+ 	wireless-gpios = <&pio 4 GPIO_ACTIVE_LOW>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 10d4998d5..a07de4109 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -4268,3 +4268,29 @@ &mtk_charger_type {
+ &mt6370 {
+ 	interrupts = <11 IRQ_TYPE_LEVEL_LOW 11 0>; /*mt6370-irq gpio is gpio 11 for mt6761*/
+ };
++
++/* Kompakt, here and not in Kompakt.dts: LK applies the dtbo to its own 4.19 dtb too, which has none of these labels */
++&mtk_leds {
++	compatible = "mediatek,pwm-leds";
++	backlight {
++		led_mode = <5>;
++		/* 4096 cycles at 26 MHz (4.19: 1024 at div 3), a 12-bit period at 6.35 kHz. The 26 MHz is assumed: check clk_get_rate of the PWM clock at the first boot. */
++		pwms = <&disp_pwm 0 157538>;
++		pwm-names = "lcd-backlight";
++		max-hw-brightness = <255>;
++		kompakt,square-law-duty = <2040>;
++		pwm_config = <0 3 0 0 0>;
++	};
++};
++
++/* There is no panel on the DSI port: the e-ink is drawn by kompakt-eink (drivers/gpu/drm/tiny). */
++&dsi0 {
++	status = "disabled";
++};
++
++/* MediaTek's 5.10 LK fills these in; this phone's 4.19 LK puts them in /chosen as emi_info,* instead */
++&emicen {
++	ch_cnt = <1>;
++	rk_cnt = <2>;
++	rk_size = /bits/ 64 <0x80000000 0x40000000>;
++};

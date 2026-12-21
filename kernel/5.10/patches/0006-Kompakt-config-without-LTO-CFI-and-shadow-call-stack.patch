@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 15:23:10 -0800
+Subject: [PATCH 6/8] Kompakt: config without LTO, CFI and shadow call stack
+
+---
+ arch/arm64/configs/kompakt.config | 21 ++++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+index d80af2bd7..89d80156e 100644
+--- a/arch/arm64/configs/kompakt.config
++++ b/arch/arm64/configs/kompakt.config
+@@ -1,14 +1,29 @@
+-# Kompakt, on top of gki_defconfig and k61v1_64_bsp_k510_defconfig:
+-#   make gki_defconfig k61v1_64_bsp_k510_defconfig kompakt.config
++# Kompakt, merged over gki_defconfig and k61v1_64_bsp_k510_defconfig (see kernel/5.10/README.md).
++# Mudita's prebuilt meink.ko and the 4.19 loaders were compiled without these:
++# CONFIG_LTO_CLANG_FULL is not set
++CONFIG_LTO_NONE=y
++# CONFIG_CFI_CLANG is not set
++# CONFIG_SHADOW_CALL_STACK is not set
++# CONFIG_KASAN is not set
+ CONFIG_LOCALVERSION="-android12-9-kompakt"
+ CONFIG_TOUCHSCREEN_MTK_TOUCH=""
+ CONFIG_TOUCHSCREEN_FT5446U=y
+ CONFIG_MTK_FINGERPRINT_SUPPORT=y
+ CONFIG_DRM_KOMPAKT_EINK=y
+-CONFIG_DRM_FBDEV_EMULATION=y
+ CONFIG_MUDITA_EINK=m
+ CONFIG_PANEL_EINK_ED043WC5=y
+ CONFIG_MUDITA_EINK_TCORR=11
+ CONFIG_MUDITA_BATTERY_MONITOR=y
+ CONFIG_LEDS_TRIGGER_TIMER=y
+ CONFIG_LEDS_MT6370_RGB=m
++CONFIG_CUSTOM_KERNEL_IMGSENSOR="gc08a3_mipi_raw ov8856_mipi_raw"
++# Kept from 4.19: the pstore log the port harness reads back, the watchdog armed by the loader
++CONFIG_PSTORE_DEFLATE_COMPRESS=y
++CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y
++# 4.19 had the gyro on; MediaTek's 5.10 reference config does not
++CONFIG_CUSTOM_KERNEL_GYROSCOPE=y
++CONFIG_MTK_GYROHUB=y
++# MediaTek's frame-pacing boost: frames of 6 KB in a kernel thread, and not needed on this phone
++# CONFIG_MTK_FPSGO_V3 is not set
++# The allocator falls back to /dev/dma_heap/system without /dev/ion; built in so it needs no module load
++CONFIG_DMABUF_HEAPS_SYSTEM=y

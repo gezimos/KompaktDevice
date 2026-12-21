@@ -1,7 +1,7 @@
-# Edit one file inside a newc cpio (the boot ramdisk) without unpacking it, so
+# Edit or add files inside a newc cpio (the boot ramdisk) without unpacking it, so
 # every other entry keeps its bytes, order, modes and inode numbers.
-#   cpioedit.py in.cpio out.cpio [name newcontent-file]
-import sys
+#   cpioedit.py in.cpio out.cpio [name file-or-dir]...   (a name not in the cpio is added)
+import os, sys
 
 def parse(b):
     ents, off = [], 0
@@ -35,9 +35,19 @@ ents, tail = parse(src)
 if len(sys.argv) == 3:
     print('ROUNDTRIP_IDENTICAL=%s entries=%d' % (build(ents, tail) == src, len(ents)))
     sys.exit(0)
-name, new = sys.argv[3], open(sys.argv[4], 'rb').read()
-hits = [i for i, e in enumerate(ents) if e[1] == name]
-assert len(hits) == 1
-i = hits[0]; ents[i] = (ents[i][0], name, new)
+for name, path in zip(sys.argv[3::2], sys.argv[4::2]):
+    isdir = os.path.isdir(path)
+    new = b'' if isdir else open(path, 'rb').read()
+    hits = [i for i, e in enumerate(ents) if e[1] == name]
+    assert len(hits) <= 1
+    if hits:
+        ents[hits[0]] = (ents[hits[0]][0], name, new)
+    else:                                       # a new entry, headed like an existing file
+        h = next(e[0] for e in ents if int(e[0][14:22], 16) & 0o170000 == 0o100000)
+        h = bytearray(h)
+        h[6:14] = b'%08x' % (len(ents) + 0x10000)           # c_ino
+        h[14:22] = b'%08x' % (0o040755 if isdir else 0o100644)   # c_mode
+        h[94:102] = b'%08x' % (len(name) + 1)               # c_namesize
+        ents.insert(-1, (bytes(h), name, new))
+    print('EDITED', name, len(new))
 open(sys.argv[2], 'wb').write(build(ents, tail))
-print('EDITED', name, len(new))

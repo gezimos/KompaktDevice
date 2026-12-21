@@ -1,0 +1,11 @@
+# name  path  repo  commit  [directory of the repo to take as path]
+# path is under <top>/vendor/mediatek/kernel_modules, where the Kbuild files look for it.
+# gpu is the PowerVR DDK of Mudita's own tree (release 2.0.0), the one the 4.19 kernel runs.
+gpu          gpu/gpu_rgx/m1.15ED6070602 https://github.com/mudita/MuditaOS-K-Kernel-opensource 9132e1723e7d33c35457dc5709f9bbf1bf0e751a drivers/gpu/mediatek/gpu_rgx/m1.15ED6070602
+common       connectivity/common        https://github.com/MotorolaMobilityLLC/vendor-mediatek-kernel_modules-connectivity-common 6ec5bb0fd0d4fbd62fd3988ca591932e38717d66
+wlan-adaptor connectivity/wlan/adaptor  https://github.com/MotorolaMobilityLLC/vendor-mediatek-kernel_modules-connectivity-wlan-adaptor eee69145b67ccbb78072a4d3c9ccc3b1f8b2de96
+wlan-gen4m   connectivity/wlan/core/gen4m https://github.com/MotorolaMobilityLLC/vendor-mediatek-kernel_modules-connectivity-wlan-core-gen4m fa87f7db913bd36e517fe03c99f67d827a8bf64c
+bt-mt66xx    connectivity/bt/mt66xx     https://github.com/MotorolaMobilityLLC/vendor-mediatek-kernel_modules-connectivity-bt-mt66xx 615ec2a8b7c74935bf02da47db1b2a4a4b0797fd
+gps          connectivity/gps           https://github.com/MotorolaMobilityLLC/vendor-mediatek-kernel_modules-connectivity-gps 5ee8f50d24875fb19ba6f1d33b5c52040938fcbd
+fmradio      connectivity/fmradio       https://github.com/MotorolaMobilityLLC/vendor-mediatek-kernel_modules-connectivity-fmradio 1d948beca8d1076033b8ac18caf1bbf73e5f5af4
+connfem      connectivity/connfem       https://github.com/MotorolaMobilityLLC/vendor-mediatek-kernel_modules-connectivity-connfem 8a665a04c76989bafbf2bf664abf7e1901c23ca8

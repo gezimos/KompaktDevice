@@ -1,0 +1,3295 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 15:23:10 -0800
+Subject: [PATCH 5/8] Kompakt: battery capacity and cycle count, gyro bias, usb
+ serial fix, NXP eSE
+
+---
+ arch/arm64/boot/dts/mediatek/Kompakt.dts      |    5 +
+ .../sensors-1.0/gyroscope/gyrohub/gyrohub.c   |  122 +-
+ drivers/nfc/Makefile                          |    1 +
+ drivers/nfc/nxp-p61/Makefile                  |    8 +
+ drivers/nfc/nxp-p61/common.c                  |  446 +++++++
+ drivers/nfc/nxp-p61/common.h                  |  210 ++++
+ drivers/nfc/nxp-p61/common_ese.c              |  362 ++++++
+ drivers/nfc/nxp-p61/common_ese.h              |   99 ++
+ drivers/nfc/nxp-p61/i2c_drv.c                 |  549 +++++++++
+ drivers/nfc/nxp-p61/i2c_drv.h                 |   46 +
+ drivers/nfc/nxp-p61/p73.c                     | 1079 +++++++++++++++++
+ drivers/nfc/nxp-p61/p73.h                     |   58 +
+ drivers/power/supply/mtk_basic_charger.c      |   16 +-
+ drivers/power/supply/mtk_battery.c            |   34 +-
+ drivers/power/supply/mtk_charger.c            |    4 +
+ drivers/power/supply/mtk_charger.h            |    2 +
+ drivers/usb/gadget/function/u_serial.c        |    9 +-
+ 17 files changed, 3025 insertions(+), 25 deletions(-)
+ create mode 100755 drivers/nfc/nxp-p61/Makefile
+ create mode 100755 drivers/nfc/nxp-p61/common.c
+ create mode 100755 drivers/nfc/nxp-p61/common.h
+ create mode 100755 drivers/nfc/nxp-p61/common_ese.c
+ create mode 100755 drivers/nfc/nxp-p61/common_ese.h
+ create mode 100755 drivers/nfc/nxp-p61/i2c_drv.c
+ create mode 100755 drivers/nfc/nxp-p61/i2c_drv.h
+ create mode 100755 drivers/nfc/nxp-p61/p73.c
+ create mode 100755 drivers/nfc/nxp-p61/p73.h
+
+diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+index 11c7d1780..cb1c5effb 100644
+--- a/arch/arm64/boot/dts/mediatek/Kompakt.dts
++++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
+@@ -631,3 +631,8 @@ &emicen {
+ 	rk_cnt = <2>;
+ 	rk_size = /bits/ 64 <0x80000000 0x40000000>;
+ };
++
++/* low while the Qi receiver supplies VBUS (4.19 read it as global GPIO 77, which was GPIO4) */
++&charger {
++	wireless-gpios = <&pio 4 GPIO_ACTIVE_LOW>;
++};
+diff --git a/drivers/misc/mediatek/sensors-1.0/gyroscope/gyrohub/gyrohub.c b/drivers/misc/mediatek/sensors-1.0/gyroscope/gyrohub/gyrohub.c
+index e2ef359a3..90ba16b11 100644
+--- a/drivers/misc/mediatek/sensors-1.0/gyroscope/gyrohub/gyrohub.c
++++ b/drivers/misc/mediatek/sensors-1.0/gyroscope/gyrohub/gyrohub.c
+@@ -469,20 +469,136 @@ static void scp_init_work_done(struct work_struct *work)
+ #endif
+ }
+ 
++/* Kompakt: gyro bias learned at rest; the SCP firmware never calibrates this gyro. */
++#define KGB_UNITS_PER_DPS	131000		/* hub units: 7505747 per rad/s */
++#define KGB_WINDOW_NS		2000000000LL	/* still for 2 s */
++#define KGB_MIN_SAMPLES		20
++#define KGB_STILL_SPAN		KGB_UNITS_PER_DPS	/* peak to peak, per axis */
++#define KGB_MAX_BIAS		(10 * KGB_UNITS_PER_DPS)
++#define KGB_MIN_CHANGE		(KGB_UNITS_PER_DPS / 10)
++#define KGB_SAVE_GAP_NS		60000000000LL	/* one save a minute at most */
++
++struct kgb_window {
++	int64_t start_ns;
++	int64_t sum[3];
++	int32_t min[3];
++	int32_t max[3];
++	uint32_t n;
++};
++
++/* Kompakt: one raw sample in; true with the mean in bias[] after 2 s inside the span. */
++static bool kgb_add(struct kgb_window *w, const int32_t v[3], int64_t t_ns,
++		    int32_t bias[3])
++{
++	int i;
++
++	if (w->n == 0 || t_ns < w->start_ns) {
++		w->start_ns = t_ns;
++		w->n = 0;
++		for (i = 0; i < 3; i++) {
++			w->sum[i] = 0;
++			w->min[i] = v[i];
++			w->max[i] = v[i];
++		}
++	}
++	for (i = 0; i < 3; i++) {
++		if (v[i] < w->min[i])
++			w->min[i] = v[i];
++		if (v[i] > w->max[i])
++			w->max[i] = v[i];
++		if ((int64_t)w->max[i] - w->min[i] > KGB_STILL_SPAN) {
++			w->n = 0;	/* moved: start again from the next sample */
++			return false;
++		}
++		w->sum[i] += v[i];
++	}
++	w->n++;
++	if (t_ns - w->start_ns < KGB_WINDOW_NS || w->n < KGB_MIN_SAMPLES)
++		return false;
++	for (i = 0; i < 3; i++) {
++		bias[i] = (int32_t)(w->sum[i] / (int64_t)w->n);
++		if (bias[i] > KGB_MAX_BIAS || bias[i] < -KGB_MAX_BIAS) {
++			w->n = 0;
++			return false;
++		}
++	}
++	w->n = 0;
++	return true;
++}
++
++static struct kgb_window kgb_win;
++static int32_t kgb_saved[3];
++static bool kgb_saved_valid;
++static int64_t kgb_saved_ns;
++
++/* Kompakt: learn from a raw sample, keep the new bias and hand it to the HAL to save. */
++static void kgb_learn(struct gyrohub_ipi_data *obj, const int32_t v[3], int64_t t_ns)
++{
++	int32_t bias[3];
++	struct gyro_data data;
++	bool changed = false;
++	int i;
++
++	if (!kgb_add(&kgb_win, v, t_ns, bias))
++		return;
++	spin_lock(&calibration_lock);
++	if (!kgb_saved_valid) {
++		for (i = 0; i < 3; i++)
++			kgb_saved[i] = obj->dynamic_cali[i];
++		kgb_saved_valid = true;
++	}
++	for (i = 0; i < 3; i++)
++		obj->dynamic_cali[i] = bias[i];
++	for (i = 0; i < 3; i++) {
++		int64_t d = (int64_t)bias[i] - kgb_saved[i];
++
++		if (d > KGB_MIN_CHANGE || d < -KGB_MIN_CHANGE)
++			changed = true;
++	}
++	spin_unlock(&calibration_lock);
++	if (!changed || (kgb_saved_ns && t_ns - kgb_saved_ns < KGB_SAVE_GAP_NS))
++		return;
++	memset(&data, 0, sizeof(data));
++	data.x = bias[0];
++	data.y = bias[1];
++	data.z = bias[2];
++	if (gyro_bias_report(&data) >= 0) {
++		for (i = 0; i < 3; i++)
++			kgb_saved[i] = bias[i];
++		kgb_saved_ns = t_ns;
++		pr_info("kompakt-gyro: bias %d %d %d (mdps %d %d %d)\n",
++			bias[0], bias[1], bias[2],
++			bias[0] / (KGB_UNITS_PER_DPS / 1000),
++			bias[1] / (KGB_UNITS_PER_DPS / 1000),
++			bias[2] / (KGB_UNITS_PER_DPS / 1000));
++	}
++}
++
+ static int gyro_recv_data(struct data_unit_t *event, void *reserved)
+ {
+ 	int err = 0;
+ 	struct gyrohub_ipi_data *obj = obj_ipi_data;
+ 	struct gyro_data data;
++	int32_t raw[3], cali[3];
+ 
+ 	memset(&data, 0, sizeof(struct gyro_data));
+ 	if (event->flush_action == DATA_ACTION &&
+ 		READ_ONCE(obj->android_enable) == true) {
+ 		if (READ_ONCE(obj->android_enable) == false)
+ 			return 0;
+-		data.x = event->gyroscope_t.x;
+-		data.y = event->gyroscope_t.y;
+-		data.z = event->gyroscope_t.z;
++		raw[0] = event->gyroscope_t.x;
++		raw[1] = event->gyroscope_t.y;
++		raw[2] = event->gyroscope_t.z;
++		kgb_learn(obj, raw, (int64_t)event->time_stamp);
++		spin_lock(&calibration_lock);
++		cali[0] = obj->dynamic_cali[0];
++		cali[1] = obj->dynamic_cali[1];
++		cali[2] = obj->dynamic_cali[2];
++		spin_unlock(&calibration_lock);
++		/* Kompakt: the hub reports the raw rate; the bias comes off here */
++		data.x = raw[0] - cali[0];
++		data.y = raw[1] - cali[1];
++		data.z = raw[2] - cali[2];
+ 		data.status = event->gyroscope_t.status;
+ 		data.timestamp = (int64_t)event->time_stamp;
+ 		data.reserved[0] = event->reserve[0];
+diff --git a/drivers/nfc/Makefile b/drivers/nfc/Makefile
+index 5393ba59b..c360f0929 100644
+--- a/drivers/nfc/Makefile
++++ b/drivers/nfc/Makefile
+@@ -17,3 +17,4 @@ obj-$(CONFIG_NFC_ST_NCI)	+= st-nci/
+ obj-$(CONFIG_NFC_NXP_NCI)	+= nxp-nci/
+ obj-$(CONFIG_NFC_S3FWRN5)	+= s3fwrn5/
+ obj-$(CONFIG_NFC_ST95HF)	+= st95hf/
++obj-y     += nxp-p61/
+diff --git a/drivers/nfc/nxp-p61/Makefile b/drivers/nfc/nxp-p61/Makefile
+new file mode 100755
+index 000000000..a453b124a
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/Makefile
+@@ -0,0 +1,8 @@
++#
++# Makefile for NXP-NCI NFC driver
++#
++
++nxp-p61-objs = common.o common_ese.o p73.o i2c_drv.o
++
++#obj-$(CONFIG_NFC_NXP_P61) += nxp-p61.o
++obj-y += nxp-p61.o
+diff --git a/drivers/nfc/nxp-p61/common.c b/drivers/nfc/nxp-p61/common.c
+new file mode 100755
+index 000000000..14d0821a9
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/common.c
+@@ -0,0 +1,446 @@
++/******************************************************************************
++ * Copyright (C) 2015, The Linux Foundation. All rights reserved.
++ * Copyright (C) 2019-2022 NXP
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++#include <linux/gpio.h>
++#include <linux/of_gpio.h>
++#include <linux/delay.h>
++
++#include "common_ese.h"
++
++int nfc_parse_dt(struct device *dev, struct platform_configs *nfc_configs,
++		 uint8_t interface)
++{
++	struct device_node *np = dev->of_node;
++	struct platform_gpio *nfc_gpio = &nfc_configs->gpio;
++
++	if (!np) {
++		pr_err("%s: nfc of_node NULL\n", __func__);
++		return -EINVAL;
++	}
++
++	nfc_gpio->irq = -EINVAL;
++	nfc_gpio->dwl_req = -EINVAL;
++	nfc_gpio->ven = -EINVAL;
++
++	/* irq required for i2c based chips only */
++	if (interface == PLATFORM_IF_I2C) {
++		nfc_gpio->irq = of_get_named_gpio(np, DTS_IRQ_GPIO_STR, 0);
++		if ((!gpio_is_valid(nfc_gpio->irq))) {
++			pr_err("%s: irq gpio invalid %d\n", __func__,
++			       nfc_gpio->irq);
++			return -EINVAL;
++		}
++		pr_info("%s: irq %d\n", __func__, nfc_gpio->irq);
++	}
++	nfc_gpio->ven = of_get_named_gpio(np, DTS_VEN_GPIO_STR, 0);
++	if ((!gpio_is_valid(nfc_gpio->ven))) {
++		pr_err("%s: ven gpio invalid %d\n", __func__, nfc_gpio->ven);
++		return -EINVAL;
++	}
++	/* some products like sn220 does not required fw dwl pin */
++	nfc_gpio->dwl_req = of_get_named_gpio(np, DTS_FWDN_GPIO_STR, 0);
++	if ((!gpio_is_valid(nfc_gpio->dwl_req)))
++		pr_warn("%s: dwl_req gpio invalid %d\n", __func__,
++			nfc_gpio->dwl_req);
++
++	pr_info("%s: %d, %d, %d\n", __func__, nfc_gpio->irq, nfc_gpio->ven,
++		nfc_gpio->dwl_req);
++	return 0;
++}
++
++void set_valid_gpio(int gpio, int value)
++{
++	if (gpio_is_valid(gpio)) {
++		pr_debug("%s: gpio %d value %d\n", __func__, gpio, value);
++		gpio_set_value(gpio, value);
++		/* hardware dependent delay */
++		usleep_range(NFC_GPIO_SET_WAIT_TIME_US,
++			     NFC_GPIO_SET_WAIT_TIME_US + 100);
++	}
++}
++
++int get_valid_gpio(int gpio)
++{
++	int value = -EINVAL;
++
++	if (gpio_is_valid(gpio)) {
++		value = gpio_get_value(gpio);
++		pr_debug("%s: gpio %d value %d\n", __func__, gpio, value);
++	}
++	return value;
++}
++
++void gpio_set_ven(struct nfc_dev *nfc_dev, int value)
++{
++	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
++
++	if (gpio_get_value(nfc_gpio->ven) != value) {
++		pr_debug("%s: value %d\n", __func__, value);
++		/* reset on change in level from high to low */
++		if (value)
++			ese_cold_reset_release(nfc_dev);
++
++		gpio_set_value(nfc_gpio->ven, value);
++		/* hardware dependent delay */
++		usleep_range(NFC_GPIO_SET_WAIT_TIME_US,
++			     NFC_GPIO_SET_WAIT_TIME_US + 100);
++	}
++}
++
++int configure_gpio(unsigned int gpio, int flag)
++{
++	int ret;
++
++	pr_debug("%s: nfc gpio [%d] flag [%01x]\n", __func__, gpio, flag);
++	if (gpio_is_valid(gpio)) {
++		ret = gpio_request(gpio, "nfc_gpio");
++		if (ret) {
++			pr_err("%s: unable to request nfc gpio [%d]\n",
++			       __func__, gpio);
++			return ret;
++		}
++		/* set direction and value for output pin */
++		if (flag & GPIO_OUTPUT) {
++			ret = gpio_direction_output(gpio, (GPIO_HIGH & flag));
++			pr_debug("%s: nfc o/p gpio %d level %d\n", __func__,
++				 gpio, gpio_get_value(gpio));
++		} else {
++			ret = gpio_direction_input(gpio);
++			pr_debug("%s: nfc i/p gpio %d\n", __func__, gpio);
++		}
++
++		if (ret) {
++			pr_err("%s: unable to set direction for nfc gpio [%d]\n",
++			       __func__, gpio);
++			gpio_free(gpio);
++			return ret;
++		}
++		/* Consider value as control for input IRQ pin */
++		if (flag & GPIO_IRQ) {
++			ret = gpio_to_irq(gpio);
++			if (ret < 0) {
++				pr_err("%s: unable to set irq [%d]\n", __func__,
++				       gpio);
++				gpio_free(gpio);
++				return ret;
++			}
++			pr_debug("%s: gpio_to_irq successful [%d]\n", __func__,
++				 gpio);
++			return ret;
++		}
++	} else {
++		pr_err("%s: invalid gpio\n", __func__);
++		ret = -EINVAL;
++	}
++	return ret;
++}
++
++void gpio_free_all(struct nfc_dev *nfc_dev)
++{
++	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
++
++	if (gpio_is_valid(nfc_gpio->dwl_req))
++		gpio_free(nfc_gpio->dwl_req);
++
++	if (gpio_is_valid(nfc_gpio->irq))
++		gpio_free(nfc_gpio->irq);
++
++	if (gpio_is_valid(nfc_gpio->ven))
++		gpio_free(nfc_gpio->ven);
++}
++
++void nfc_misc_unregister(struct nfc_dev *nfc_dev, int count)
++{
++	pr_debug("%s: entry\n", __func__);
++	device_destroy(nfc_dev->nfc_class, nfc_dev->devno);
++	cdev_del(&nfc_dev->c_dev);
++	class_destroy(nfc_dev->nfc_class);
++	unregister_chrdev_region(nfc_dev->devno, count);
++}
++
++int nfc_misc_register(struct nfc_dev *nfc_dev,
++		      const struct file_operations *nfc_fops, int count,
++		      char *devname, char *classname)
++{
++	int ret = 0;
++
++	ret = alloc_chrdev_region(&nfc_dev->devno, 0, count, devname);
++	if (ret < 0) {
++		pr_err("%s: failed to alloc chrdev region ret %d\n", __func__,
++		       ret);
++		return ret;
++	}
++	nfc_dev->nfc_class = class_create(THIS_MODULE, classname);
++	if (IS_ERR(nfc_dev->nfc_class)) {
++		ret = PTR_ERR(nfc_dev->nfc_class);
++		pr_err("%s: failed to register device class ret %d\n", __func__,
++		       ret);
++		unregister_chrdev_region(nfc_dev->devno, count);
++		return ret;
++	}
++	cdev_init(&nfc_dev->c_dev, nfc_fops);
++	ret = cdev_add(&nfc_dev->c_dev, nfc_dev->devno, count);
++	if (ret < 0) {
++		pr_err("%s: failed to add cdev ret %d\n", __func__, ret);
++		class_destroy(nfc_dev->nfc_class);
++		unregister_chrdev_region(nfc_dev->devno, count);
++		return ret;
++	}
++	nfc_dev->nfc_device = device_create(nfc_dev->nfc_class, NULL,
++					    nfc_dev->devno, nfc_dev, devname);
++	if (IS_ERR(nfc_dev->nfc_device)) {
++		ret = PTR_ERR(nfc_dev->nfc_device);
++		pr_err("%s: failed to create the device ret %d\n", __func__,
++		       ret);
++		cdev_del(&nfc_dev->c_dev);
++		class_destroy(nfc_dev->nfc_class);
++		unregister_chrdev_region(nfc_dev->devno, count);
++		return ret;
++	}
++	return 0;
++}
++
++/**
++ * nfc_ioctl_power_states() - power control
++ * @nfc_dev:    nfc device data structure
++ * @arg:    mode that we want to move to
++ *
++ * Device power control. Depending on the arg value, device moves to
++ * different states, refer common.h for args
++ *
++ * Return: -ENOIOCTLCMD if arg is not supported, 0 if Success(or no issue)
++ * and error ret code otherwise
++ */
++static int nfc_ioctl_power_states(struct nfc_dev *nfc_dev, unsigned long arg)
++{
++	int ret = 0;
++	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
++
++	if (arg == NFC_POWER_OFF) {
++		/*
++		 * We are attempting a hardware reset so let us disable
++		 * interrupts to avoid spurious notifications to upper
++		 * layers.
++		 */
++		nfc_dev->nfc_disable_intr(nfc_dev);
++		set_valid_gpio(nfc_gpio->dwl_req, 0);
++		gpio_set_ven(nfc_dev, 0);
++		nfc_dev->nfc_ven_enabled = false;
++	} else if (arg == NFC_POWER_ON) {
++		nfc_dev->nfc_enable_intr(nfc_dev);
++		set_valid_gpio(nfc_gpio->dwl_req, 0);
++
++		gpio_set_ven(nfc_dev, 1);
++		nfc_dev->nfc_ven_enabled = true;
++	} else if (arg == NFC_FW_DWL_VEN_TOGGLE) {
++		/*
++		 * We are switching to download Mode, toggle the enable pin
++		 * in order to set the NFCC in the new mode
++		 */
++		nfc_dev->nfc_disable_intr(nfc_dev);
++		set_valid_gpio(nfc_gpio->dwl_req, 1);
++		nfc_dev->nfc_state = NFC_STATE_FW_DWL;
++		gpio_set_ven(nfc_dev, 0);
++		gpio_set_ven(nfc_dev, 1);
++		nfc_dev->nfc_enable_intr(nfc_dev);
++	} else if (arg == NFC_FW_DWL_HIGH) {
++		/*
++		 * Setting firmware download gpio to HIGH
++		 * before FW download start
++		 */
++		set_valid_gpio(nfc_gpio->dwl_req, 1);
++		nfc_dev->nfc_state = NFC_STATE_FW_DWL;
++
++	} else if (arg == NFC_VEN_FORCED_HARD_RESET) {
++		nfc_dev->nfc_disable_intr(nfc_dev);
++		gpio_set_ven(nfc_dev, 0);
++		gpio_set_ven(nfc_dev, 1);
++		nfc_dev->nfc_enable_intr(nfc_dev);
++	} else if (arg == NFC_FW_DWL_LOW) {
++		/*
++		 * Setting firmware download gpio to LOW
++		 * FW download finished
++		 */
++		set_valid_gpio(nfc_gpio->dwl_req, 0);
++		nfc_dev->nfc_state = NFC_STATE_NCI;
++	} else {
++		pr_err("%s: bad arg %lu\n", __func__, arg);
++		ret = -ENOIOCTLCMD;
++	}
++	return ret;
++}
++
++#ifdef CONFIG_COMPAT
++/**
++ * nfc_dev_compat_ioctl - used to set or get data from upper layer.
++ * @pfile   file node for opened device.
++ * @cmd     ioctl type from upper layer.
++ * @arg     ioctl arg from upper layer.
++ *
++ * NFC and ESE Device power control, based on the argument value
++ *
++ * Return: -ENOIOCTLCMD if arg is not supported
++ * 0 if Success(or no issue)
++ * 0 or 1 in case of arg is ESE_GET_PWR/ESE_POWER_STATE
++ * and error ret code otherwise
++ */
++long nfc_dev_compat_ioctl(struct file *pfile, unsigned int cmd,
++		      unsigned long arg)
++{
++	int ret = 0;
++	arg = (compat_u64)arg;
++	pr_debug("%s: cmd = %x arg = %zx\n", __func__, cmd, arg);
++	ret = nfc_dev_ioctl(pfile, cmd, arg);
++	return ret;
++}
++#endif
++
++/**
++ * nfc_dev_ioctl - used to set or get data from upper layer.
++ * @pfile   file node for opened device.
++ * @cmd     ioctl type from upper layer.
++ * @arg     ioctl arg from upper layer.
++ *
++ * NFC and ESE Device power control, based on the argument value
++ *
++ * Return: -ENOIOCTLCMD if arg is not supported
++ * 0 if Success(or no issue)
++ * 0 or 1 in case of arg is ESE_GET_PWR/ESE_POWER_STATE
++ * and error ret code otherwise
++ */
++long nfc_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long arg)
++{
++	int ret = 0;
++	struct nfc_dev *nfc_dev = pfile->private_data;
++
++	if (!nfc_dev)
++		return -ENODEV;
++
++	pr_debug("%s: cmd = %x arg = %zx\n", __func__, cmd, arg);
++	switch (cmd) {
++	case NFC_SET_PWR:
++		ret = nfc_ioctl_power_states(nfc_dev, arg);
++		break;
++	case ESE_SET_PWR:
++		ret = nfc_ese_pwr(nfc_dev, arg);
++		break;
++	case ESE_GET_PWR:
++		ret = nfc_ese_pwr(nfc_dev, ESE_POWER_STATE);
++		break;
++	default:
++		pr_err("%s: bad cmd %lu\n", __func__, arg);
++		ret = -ENOIOCTLCMD;
++	};
++	return ret;
++}
++
++int nfc_dev_open(struct inode *inode, struct file *filp)
++{
++	struct nfc_dev *nfc_dev = NULL;
++	nfc_dev = container_of(inode->i_cdev, struct nfc_dev, c_dev);
++
++	if (!nfc_dev)
++		return -ENODEV;
++
++	pr_debug("%s: %d, %d\n", __func__, imajor(inode), iminor(inode));
++
++	mutex_lock(&nfc_dev->dev_ref_mutex);
++
++	filp->private_data = nfc_dev;
++
++	if (nfc_dev->dev_ref_count == 0) {
++		set_valid_gpio(nfc_dev->configs.gpio.dwl_req, 0);
++
++		nfc_dev->nfc_enable_intr(nfc_dev);
++	}
++	nfc_dev->dev_ref_count = nfc_dev->dev_ref_count + 1;
++	mutex_unlock(&nfc_dev->dev_ref_mutex);
++	return 0;
++}
++
++int nfc_dev_flush(struct file *pfile, fl_owner_t id)
++{
++	struct nfc_dev *nfc_dev = pfile->private_data;
++
++	if (!nfc_dev)
++		return -ENODEV;
++	/*
++	 * release blocked user thread waiting for pending read during close
++	 */
++	if (!mutex_trylock(&nfc_dev->read_mutex)) {
++		nfc_dev->release_read = true;
++		nfc_dev->nfc_disable_intr(nfc_dev);
++		wake_up(&nfc_dev->read_wq);
++		pr_debug("%s: waiting for release of blocked read\n", __func__);
++		mutex_lock(&nfc_dev->read_mutex);
++		nfc_dev->release_read = false;
++	} else {
++		pr_debug("%s: read thread already released\n", __func__);
++	}
++	mutex_unlock(&nfc_dev->read_mutex);
++	return 0;
++}
++
++int nfc_dev_close(struct inode *inode, struct file *filp)
++{
++	struct nfc_dev *nfc_dev = NULL;
++	nfc_dev = container_of(inode->i_cdev, struct nfc_dev, c_dev);
++
++	if (!nfc_dev)
++		return -ENODEV;
++
++	pr_debug("%s: %d, %d\n", __func__, imajor(inode), iminor(inode));
++	mutex_lock(&nfc_dev->dev_ref_mutex);
++	if (nfc_dev->dev_ref_count == 1) {
++		nfc_dev->nfc_disable_intr(nfc_dev);
++		set_valid_gpio(nfc_dev->configs.gpio.dwl_req, 0);
++		/*
++		 * Use "ESE_RST_PROT_DIS" as argument
++		 * if eSE calls flow is via NFC driver
++		 * i.e. direct calls from SPI HAL to NFC driver
++		 */
++		nfc_ese_pwr(nfc_dev, ESE_RST_PROT_DIS_NFC);
++	}
++	if (nfc_dev->dev_ref_count > 0)
++		nfc_dev->dev_ref_count = nfc_dev->dev_ref_count - 1;
++
++	filp->private_data = NULL;
++
++	mutex_unlock(&nfc_dev->dev_ref_mutex);
++	return 0;
++}
++
++int validate_nfc_state_nci(struct nfc_dev *nfc_dev)
++{
++	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
++
++	if (!gpio_get_value(nfc_gpio->ven)) {
++		pr_err("%s: ven low - nfcc powered off\n", __func__);
++		return -ENODEV;
++	}
++	if (get_valid_gpio(nfc_gpio->dwl_req) == 1) {
++		pr_err("%s: fw download in-progress\n", __func__);
++		return -EBUSY;
++	}
++	if (nfc_dev->nfc_state != NFC_STATE_NCI) {
++		pr_err("%s: fw download state\n", __func__);
++		return -EBUSY;
++	}
++	return 0;
++}
+diff --git a/drivers/nfc/nxp-p61/common.h b/drivers/nfc/nxp-p61/common.h
+new file mode 100755
+index 000000000..7532c848d
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/common.h
+@@ -0,0 +1,210 @@
++/******************************************************************************
++ * Copyright (C) 2015, The Linux Foundation. All rights reserved.
++ * Copyright (C) 2019-2022 NXP
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++#ifndef _COMMON_H_
++#define _COMMON_H_
++
++#include <linux/cdev.h>
++
++#include "i2c_drv.h"
++
++/* Max device count for this driver */
++#define DEV_COUNT			1
++/* i2c device class */
++#define CLASS_NAME			"nfc"
++
++/* NFC character device name, this will be in /dev/ */
++#define NFC_CHAR_DEV_NAME		"pn553"
++
++/* NCI packet details */
++#define NCI_CMD				(0x20)
++#define NCI_RSP				(0x40)
++#define NCI_HDR_LEN			(3)
++#define NCI_HDR_IDX			(0)
++#define NCI_HDR_OID_IDX			(1)
++#define NCI_PAYLOAD_IDX			(3)
++#define NCI_PAYLOAD_LEN_IDX		(2)
++
++/* FW DNLD packet details */
++#define DL_HDR_LEN			(2)
++#define DL_CRC_LEN			(2)
++
++#define MAX_NCI_PAYLOAD_LEN		(255)
++#define MAX_NCI_BUFFER_SIZE		(NCI_HDR_LEN + MAX_NCI_PAYLOAD_LEN)
++#define MAX_DL_PAYLOAD_LEN		(550)
++#define MAX_DL_BUFFER_SIZE		(DL_HDR_LEN + DL_CRC_LEN + \
++					MAX_DL_PAYLOAD_LEN)
++
++
++/* Retry count for normal write */
++#define NO_RETRY			(1)
++/* Maximum retry count for standby writes */
++#define MAX_RETRY_COUNT			(3)
++#define MAX_WRITE_IRQ_COUNT		(5)
++#define MAX_IRQ_WAIT_TIME		(90)
++#define WAKEUP_SRC_TIMEOUT		(2000)
++
++/* command response timeout */
++#define NCI_CMD_RSP_TIMEOUT_MS		(2000)
++/* Time to wait for NFCC to be ready again after any change in the GPIO */
++#define NFC_GPIO_SET_WAIT_TIME_US	(10000)
++/* Time to wait before retrying writes */
++#define WRITE_RETRY_WAIT_TIME_US	(3000)
++/* Time to wait before retrying read for some specific usecases */
++#define READ_RETRY_WAIT_TIME_US		(3500)
++#define NFC_MAGIC			(0xE9)
++
++/* Ioctls */
++/* The type should be aligned with MW HAL definitions */
++#define NFC_SET_PWR			_IOW(NFC_MAGIC, 0x01, uint32_t)
++#define ESE_SET_PWR			_IOW(NFC_MAGIC, 0x02, uint32_t)
++#define ESE_GET_PWR			_IOR(NFC_MAGIC, 0x03, uint32_t)
++
++#define DTS_IRQ_GPIO_STR		"nxp,pn544-irq"
++#define DTS_VEN_GPIO_STR		"nxp,pn544-ven"
++#define DTS_FWDN_GPIO_STR		"nxp,pn544-fw-dwnld"
++
++enum nfcc_ioctl_request {
++	/* NFC disable request with VEN LOW */
++	NFC_POWER_OFF = 0,
++	/* NFC enable request with VEN Toggle */
++	NFC_POWER_ON,
++	/* firmware download request with VEN Toggle */
++	NFC_FW_DWL_VEN_TOGGLE,
++	/* ISO reset request */
++	NFC_ISO_RESET,
++	/* request for firmware download gpio HIGH */
++	NFC_FW_DWL_HIGH,
++	/* VEN hard reset request */
++	NFC_VEN_FORCED_HARD_RESET,
++	/* request for firmware download gpio LOW */
++	NFC_FW_DWL_LOW,
++};
++
++/* nfc platform interface type */
++enum interface_flags {
++	/* I2C physical IF for NFCC */
++	PLATFORM_IF_I2C = 0,
++};
++
++/* nfc state flags */
++enum nfc_state_flags {
++	/* nfc in unknown state */
++	NFC_STATE_UNKNOWN = 0,
++	/* nfc in download mode */
++	NFC_STATE_FW_DWL = 0x1,
++	/* nfc booted in NCI mode */
++	NFC_STATE_NCI = 0x2,
++	/* nfc booted in Fw teared mode */
++	NFC_STATE_FW_TEARED = 0x4,
++};
++/*
++ * Power state for IBI handing, mainly needed to defer the IBI handling
++ *  for the IBI received in suspend state to do it later in resume call
++ */
++enum pm_state_flags {
++	PM_STATE_NORMAL = 0,
++	PM_STATE_SUSPEND,
++	PM_STATE_IBI_BEFORE_RESUME,
++};
++
++/* Enum for GPIO values */
++enum gpio_values {
++	GPIO_INPUT = 0x0,
++	GPIO_OUTPUT = 0x1,
++	GPIO_HIGH = 0x2,
++	GPIO_OUTPUT_HIGH = 0x3,
++	GPIO_IRQ = 0x4,
++};
++
++/* NFC GPIO variables */
++struct platform_gpio {
++	unsigned int irq;
++	unsigned int ven;
++	unsigned int dwl_req;
++};
++
++/* NFC Struct to get all the required configs from DTS */
++struct platform_configs {
++	struct platform_gpio gpio;
++};
++
++/* cold reset Features specific Parameters */
++struct cold_reset {
++	bool rsp_pending;	/* cmd rsp pending status */
++	bool in_progress;	/* for cold reset when gurad timer in progress */
++	bool reset_protection;	/* reset protection enabled/disabled */
++	uint8_t status;		/* status from response buffer */
++	uint8_t rst_prot_src;	/* reset protection source (SPI, NFC) */
++	struct timer_list timer;
++	wait_queue_head_t read_wq;
++};
++
++/* Device specific structure */
++struct nfc_dev {
++	wait_queue_head_t read_wq;
++	struct mutex read_mutex;
++	struct mutex write_mutex;
++	uint8_t *read_kbuf;
++	uint8_t *write_kbuf;
++	struct mutex dev_ref_mutex;
++	unsigned int dev_ref_count;
++	struct class *nfc_class;
++	struct device *nfc_device;
++	struct cdev c_dev;
++	dev_t devno;
++	/* Interface flag */
++	uint8_t interface;
++	/* nfc state flags */
++	uint8_t nfc_state;
++	/* NFC VEN pin state */
++	bool nfc_ven_enabled;
++	bool release_read;
++	union {
++		struct i2c_dev i2c_dev;
++	};
++	struct platform_configs configs;
++	struct cold_reset cold_reset;
++
++	/* function pointers for the common i2c functionality */
++	int (*nfc_read)(struct nfc_dev *dev, char *buf, size_t count,
++			int timeout);
++	int (*nfc_write)(struct nfc_dev *dev, const char *buf,
++			 const size_t count, int max_retry_cnt);
++	int (*nfc_enable_intr)(struct nfc_dev *dev);
++	int (*nfc_disable_intr)(struct nfc_dev *dev);
++};
++
++int nfc_dev_open(struct inode *inode, struct file *filp);
++int nfc_dev_flush(struct file *pfile, fl_owner_t id);
++int nfc_dev_close(struct inode *inode, struct file *filp);
++long nfc_dev_compat_ioctl(struct file *pfile, unsigned int cmd,
++		      unsigned long arg);
++long nfc_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long arg);
++int nfc_parse_dt(struct device *dev, struct platform_configs *nfc_configs,
++		 uint8_t interface);
++int nfc_misc_register(struct nfc_dev *nfc_dev,
++		      const struct file_operations *nfc_fops, int count,
++		      char *devname, char *classname);
++void nfc_misc_unregister(struct nfc_dev *nfc_dev, int count);
++int configure_gpio(unsigned int gpio, int flag);
++void gpio_set_ven(struct nfc_dev *nfc_dev, int value);
++void gpio_free_all(struct nfc_dev *nfc_dev);
++int validate_nfc_state_nci(struct nfc_dev *nfc_dev);
++#endif /* _COMMON_H_ */
+diff --git a/drivers/nfc/nxp-p61/common_ese.c b/drivers/nfc/nxp-p61/common_ese.c
+new file mode 100755
+index 000000000..38c228612
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/common_ese.c
+@@ -0,0 +1,362 @@
++/******************************************************************************
++ * Copyright (C) 2020-2022 NXP
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++#include <linux/jiffies.h>
++#include <linux/delay.h>
++#include <linux/gpio.h>
++
++#include "common_ese.h"
++
++static void cold_reset_gaurd_timer_callback(struct timer_list *t)
++{
++	struct cold_reset *cold_reset = from_timer(cold_reset, t, timer);
++
++	pr_debug("%s: entry\n", __func__);
++	cold_reset->in_progress = false;
++}
++
++static long start_cold_reset_guard_timer(struct cold_reset *cold_reset)
++{
++	long ret = -EINVAL;
++
++	if (timer_pending(&cold_reset->timer) == 1) {
++		pr_debug("%s: delete pending timer\n", __func__);
++		/* delete timer if already pending */
++		del_timer(&cold_reset->timer);
++	}
++	cold_reset->in_progress = true;
++	timer_setup(&cold_reset->timer, cold_reset_gaurd_timer_callback, 0);
++	ret = mod_timer(&cold_reset->timer,
++			jiffies + msecs_to_jiffies(ESE_CLD_RST_GUARD_TIME_MS));
++	return ret;
++}
++
++static int send_cold_reset_protection_cmd(struct nfc_dev *nfc_dev,
++					  bool requestType)
++{
++	int ret = 0;
++	int cmd_length = 0;
++	uint8_t *cmd = nfc_dev->write_kbuf;
++	struct cold_reset *cold_reset = &nfc_dev->cold_reset;
++
++	*cmd++ = NCI_PROP_MSG_CMD;
++
++	if (requestType) { /* reset protection */
++		*cmd++ = RST_PROT_OID;
++		*cmd++ = RST_PROT_PAYLOAD_SIZE;
++		*cmd++ = (!cold_reset->reset_protection) ? 1 : 0;
++	} else { /* cold reset */
++		*cmd++ = CLD_RST_OID;
++		*cmd++ = CLD_RST_PAYLOAD_SIZE;
++	}
++	cmd_length = cmd - nfc_dev->write_kbuf;
++
++	ret = nfc_dev->nfc_write(nfc_dev, nfc_dev->write_kbuf, cmd_length,
++				 MAX_RETRY_COUNT);
++	if (ret != cmd_length) {
++		ret = -EIO;
++		pr_err("%s: nfc_write returned %d\n", __func__, ret);
++		goto exit;
++	}
++	cmd = nfc_dev->write_kbuf;
++	if (requestType)
++		pr_debug(" %s: NxpNciX: %d > 0x%02x%02x%02x%02x\n", __func__,
++			 ret, cmd[NCI_HDR_IDX], cmd[NCI_HDR_OID_IDX],
++			 cmd[NCI_PAYLOAD_LEN_IDX], cmd[NCI_PAYLOAD_IDX]);
++	else
++		pr_debug(" %s: NxpNciX: %d > 0x%02x%02x%02x\n", __func__, ret,
++			 cmd[NCI_HDR_IDX], cmd[NCI_HDR_OID_IDX],
++			 cmd[NCI_PAYLOAD_LEN_IDX]);
++exit:
++	return ret;
++}
++
++void wakeup_on_prop_rsp(struct nfc_dev *nfc_dev, uint8_t *buf)
++{
++	struct cold_reset *cold_reset = &nfc_dev->cold_reset;
++
++	cold_reset->status = -EIO;
++	if ((NCI_HDR_LEN + buf[NCI_PAYLOAD_LEN_IDX]) != NCI_PROP_MSG_RSP_LEN)
++		pr_err("%s: invalid response for cold_reset/protection\n",
++		       __func__);
++	else
++		cold_reset->status = buf[NCI_PAYLOAD_IDX];
++
++	pr_debug(" %s: NxpNciR 0x%02x%02x%02x%02x\n", __func__,
++		 buf[NCI_HDR_IDX], buf[NCI_HDR_OID_IDX],
++		 buf[NCI_PAYLOAD_LEN_IDX], buf[NCI_PAYLOAD_IDX]);
++
++	cold_reset->rsp_pending = false;
++	wake_up_interruptible(&cold_reset->read_wq);
++}
++
++static int validate_cold_reset_protection_request(struct cold_reset *cold_reset,
++						  unsigned long arg)
++{
++	int ret = 0;
++
++	if (!cold_reset->reset_protection) {
++		if (IS_RST_PROT_EN_REQ(arg) && IS_SRC_VALID_PROT(arg)) {
++			pr_debug("%s: reset protection enable\n", __func__);
++		} else if (IS_CLD_RST_REQ(arg) && IS_SRC_VALID(arg)) {
++			pr_debug("%s: cold reset\n", __func__);
++		} else if (IS_RST_PROT_DIS_REQ(arg) && IS_SRC_VALID_PROT(arg)) {
++			pr_debug("%s: reset protection already disable\n",
++				 __func__);
++			ret = -EINVAL;
++		} else {
++			pr_err("%s: operation not permitted\n", __func__);
++			ret = -EPERM;
++		}
++	} else {
++		if (IS_RST_PROT_DIS_REQ(arg) &&
++		    IS_SRC(arg, cold_reset->rst_prot_src)) {
++			pr_debug("%s: disable reset protection from same src\n",
++				 __func__);
++		} else if (IS_CLD_RST_REQ(arg) &&
++			   IS_SRC(arg, cold_reset->rst_prot_src)) {
++			pr_debug("%s: cold reset from same source\n", __func__);
++		} else if (IS_RST_PROT_EN_REQ(arg) &&
++			   IS_SRC(arg, cold_reset->rst_prot_src)) {
++			pr_debug("%s: enable reset protection from same src\n",
++				 __func__);
++			ret = -EINVAL;
++		} else {
++			pr_err("%s: operation not permitted\n", __func__);
++			ret = -EPERM;
++		}
++	}
++	return ret;
++}
++
++static int perform_cold_reset_protection(struct nfc_dev *nfc_dev,
++					 unsigned long arg)
++{
++	int ret = 0;
++	int timeout = 0;
++	char *rsp = nfc_dev->read_kbuf;
++	struct cold_reset *cold_reset = &nfc_dev->cold_reset;
++
++	/* check if NFCC not in the FW download or hard reset state */
++	ret = validate_nfc_state_nci(nfc_dev);
++	if (ret < 0) {
++		pr_err("%s: invalid cmd\n", __func__);
++		return ret;
++	}
++
++	/* check if NFCC not in the FW download or hard reset state */
++	ret = validate_cold_reset_protection_request(cold_reset, arg);
++	if (ret < 0) {
++		pr_err("%s: invalid cmd\n", __func__);
++		goto err;
++	}
++
++	/* check if cold reset already in progress */
++	if (IS_CLD_RST_REQ(arg) && cold_reset->in_progress) {
++		pr_err("%s: cold reset already in progress\n", __func__);
++		ret = -EBUSY;
++		goto err;
++	}
++
++	/* enable interrupt if not enabled incase when devnode not opened by HAL */
++	nfc_dev->nfc_enable_intr(nfc_dev);
++
++	mutex_lock(&nfc_dev->write_mutex);
++	/* write api has 15ms maximum wait to clear any pending read before */
++	cold_reset->status = -EIO;
++	cold_reset->rsp_pending = true;
++	ret = send_cold_reset_protection_cmd(nfc_dev, IS_RST_PROT_REQ(arg));
++	if (ret < 0) {
++		mutex_unlock(&nfc_dev->write_mutex);
++		cold_reset->rsp_pending = false;
++		pr_err("%s: failed to send cold reset/protection cmd\n",
++		       __func__);
++		goto err;
++	}
++
++	ret = 0;
++	/* start the cold reset guard timer */
++	if (IS_CLD_RST_REQ(arg)) {
++		/* Guard timer not needed when OSU over NFC */
++		if (!(cold_reset->reset_protection && IS_SRC_NFC(arg))) {
++			ret = start_cold_reset_guard_timer(cold_reset);
++			if (ret) {
++				mutex_unlock(&nfc_dev->write_mutex);
++				pr_err("%s: error in mod_timer\n", __func__);
++				goto err;
++			}
++		}
++	}
++
++	timeout = NCI_CMD_RSP_TIMEOUT_MS;
++	do {
++		/* call read api directly if reader thread is not blocked */
++		if (mutex_trylock(&nfc_dev->read_mutex)) {
++			pr_debug("%s: reader thread not pending\n", __func__);
++			ret = nfc_dev->nfc_read(nfc_dev, rsp, 3,
++						timeout);
++			mutex_unlock(&nfc_dev->read_mutex);
++			if (!ret)
++				break;
++			usleep_range(READ_RETRY_WAIT_TIME_US,
++					 READ_RETRY_WAIT_TIME_US + 500);
++		/* Read pending response form the HAL service */
++		} else if (!wait_event_interruptible_timeout(
++					cold_reset->read_wq,
++					cold_reset->rsp_pending == false,
++					msecs_to_jiffies(timeout))) {
++			pr_err("%s: cold reset/prot response timeout\n", __func__);
++			ret = -EAGAIN;
++		}
++	} while (ret == -ERESTARTSYS || ret == -EFAULT);
++	mutex_unlock(&nfc_dev->write_mutex);
++
++	timeout = ESE_CLD_RST_REBOOT_GUARD_TIME_MS;
++	if (ret == 0) { /* success case */
++		ret = cold_reset->status;
++		if (IS_RST_PROT_REQ(arg)) {
++			cold_reset->reset_protection = IS_RST_PROT_EN_REQ(arg);
++			cold_reset->rst_prot_src = IS_RST_PROT_EN_REQ(arg) ?
++								 GET_SRC(arg) :
++								 SRC_NONE;
++			/* wait for reboot guard timer */
++		} else if (wait_event_interruptible_timeout(
++				   cold_reset->read_wq, true,
++				   msecs_to_jiffies(timeout)) == 0) {
++			pr_info("%s: reboot guard timer timeout\n", __func__);
++		}
++	}
++err:
++	mutex_unlock(&nfc_dev->dev_ref_mutex);
++	return ret;
++}
++
++/**
++ * nfc_ese_pwr() - power control for ese
++ * @nfc_dev:    nfc device data structure
++ * @arg:    mode that we want to move to
++ *
++ * Device power control. Depending on the arg value, device moves to
++ * different states, refer common_ese.h for args
++ *
++ * Return: -ENOIOCTLCMD if arg is not supported
++ * 0 if Success(or no issue)
++ * 0 or 1 in case of arg is ESE_POWER_STATE
++ * and error ret code otherwise
++ */
++int nfc_ese_pwr(struct nfc_dev *nfc_dev, unsigned long arg)
++{
++	int ret = 0;
++	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
++
++	if (arg == ESE_POWER_ON) {
++		/*
++		 * Let's store the NFC VEN pin state
++		 * will check stored value in case of eSE power off request,
++		 * to find out if NFC MW also sent request to set VEN HIGH
++		 * VEN state will remain HIGH if NFC is enabled otherwise
++		 * it will be set as LOW
++		 */
++		nfc_dev->nfc_ven_enabled = gpio_get_value(nfc_gpio->ven);
++		if (!nfc_dev->nfc_ven_enabled) {
++			pr_debug("%s: ese hal service setting ven high\n",
++				 __func__);
++			gpio_set_ven(nfc_dev, 1);
++		} else {
++			pr_debug("%s: ven already high\n", __func__);
++		}
++	} else if (arg == ESE_POWER_OFF) {
++		if (!nfc_dev->nfc_ven_enabled) {
++			pr_debug("%s: nfc not enabled, disabling ven\n",
++				 __func__);
++			gpio_set_ven(nfc_dev, 0);
++		} else {
++			pr_debug("%s: keep ven high as nfc is enabled\n",
++				 __func__);
++		}
++	} else if (arg == ESE_POWER_STATE) {
++		/* eSE get power state */
++		ret = gpio_get_value(nfc_gpio->ven);
++	} else if (IS_CLD_RST_REQ(arg) || IS_RST_PROT_REQ(arg)) {
++		ret = perform_cold_reset_protection(nfc_dev, arg);
++	} else {
++		pr_err("%s: bad arg %lu\n", __func__, arg);
++		ret = -ENOIOCTLCMD;
++	}
++	return ret;
++}
++EXPORT_SYMBOL(nfc_ese_pwr);
++
++#define ESE_LEGACY_INTERFACE
++#ifdef ESE_LEGACY_INTERFACE
++static struct nfc_dev *nfc_dev_legacy;
++
++/******************************************************************************
++ * perform_ese_cold_reset() - It shall be called by others driver(not nfc/ese)
++ * to perform cold reset only
++ * @arg: request of cold reset from other drivers should be ESE_CLD_RST_OTHER
++ *
++ * Returns:- 0 in case of success and negative values in case of failure
++ *****************************************************************************/
++int perform_ese_cold_reset(unsigned long arg)
++{
++	int ret = 0;
++
++	if (nfc_dev_legacy) {
++		if (IS_CLD_RST_REQ(arg) && IS_SRC_OTHER(arg)) {
++			ret = nfc_ese_pwr(nfc_dev_legacy, arg);
++		} else {
++			pr_err("%s: operation not permitted\n", __func__);
++			return -EPERM;
++		}
++	}
++	pr_debug("%s: arg = %d ret = %lu\n", __func__, arg, ret);
++	return ret;
++}
++EXPORT_SYMBOL(perform_ese_cold_reset);
++#endif /* ESE_LEGACY_INTERFACE */
++
++void ese_cold_reset_release(struct nfc_dev *nfc_dev)
++{
++	struct cold_reset *cold_reset = &nfc_dev->cold_reset;
++
++	cold_reset->rsp_pending = false;
++	cold_reset->in_progress = false;
++	if (timer_pending(&cold_reset->timer) == 1)
++		del_timer(&cold_reset->timer);
++}
++
++void common_ese_init(struct nfc_dev *nfc_dev)
++{
++	struct cold_reset *cold_reset = &nfc_dev->cold_reset;
++
++	cold_reset->reset_protection = false;
++	cold_reset->rst_prot_src = SRC_NONE;
++	init_waitqueue_head(&cold_reset->read_wq);
++	ese_cold_reset_release(nfc_dev);
++#ifdef ESE_LEGACY_INTERFACE
++	nfc_dev_legacy = nfc_dev;
++#endif /* ESE_LEGACY_INTERFACE */
++}
++
++void common_ese_exit(struct nfc_dev *nfc_dev)
++{
++#ifdef ESE_LEGACY_INTERFACE
++	nfc_dev_legacy = NULL;
++#endif /* ESE_LEGACY_INTERFACE */
++}
+diff --git a/drivers/nfc/nxp-p61/common_ese.h b/drivers/nfc/nxp-p61/common_ese.h
+new file mode 100755
+index 000000000..c8d563724
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/common_ese.h
+@@ -0,0 +1,99 @@
++/******************************************************************************
++ * Copyright (C) 2020-2021 NXP
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++#ifndef _COMMON_ESE_H_
++#define _COMMON_ESE_H_
++
++#include "common.h"
++
++/* nci prop msg 1st byte */
++#define NCI_PROP_MSG_GID			0x0F
++#define NCI_PROP_MSG_CMD			(NCI_CMD | NCI_PROP_MSG_GID)
++#define NCI_PROP_MSG_RSP			(NCI_RSP | NCI_PROP_MSG_GID)
++
++/* nci prop msg 2nd byte */
++#define CLD_RST_OID				0x1E
++#define RST_PROT_OID				0x1F
++
++/* nci prop msg 3rd byte */
++#define CLD_RST_PAYLOAD_SIZE			0x00
++#define RST_PROT_PAYLOAD_SIZE			0x01
++
++/* nci prop msg response length */
++#define NCI_PROP_MSG_RSP_LEN			0x04
++
++/* cold reset guard time to allow back to back cold reset after some time */
++#define ESE_CLD_RST_GUARD_TIME_MS		(3000)
++/* guard time to reboot after reset */
++#define ESE_CLD_RST_REBOOT_GUARD_TIME_MS	(50)
++/* sources of reset protection and cold reset */
++enum reset_source {
++	SRC_SPI = 0,
++	SRC_NFC = 0x10,
++	SRC_OTHER = 0x20,
++	SRC_NONE = 0x80,
++};
++
++enum ese_ioctl_request {
++	ESE_POWER_ON = 0,	/* eSE POWER ON */
++	ESE_POWER_OFF,		/* eSE POWER OFF */
++	ESE_POWER_STATE,	/* eSE GET POWER STATE */
++
++	/* ese reset requests from eSE service/hal/driver */
++	ESE_CLD_RST,		/* eSE COLD RESET */
++	ESE_RST_PROT_EN,	/* eSE RESET PROTECTION ENABLE */
++	ESE_RST_PROT_DIS,	/* eSE RESET PROTECTION DISABLE */
++
++	/* similar ese reset requests from nfc service/hal/driver */
++	ESE_CLD_RST_NFC = ESE_CLD_RST | SRC_NFC,
++	ESE_RST_PROT_EN_NFC = ESE_RST_PROT_EN | SRC_NFC,
++	ESE_RST_PROT_DIS_NFC = ESE_RST_PROT_DIS | SRC_NFC,
++
++	/* similar ese reset requests from other service/hal/driver */
++	ESE_CLD_RST_OTHER = ESE_CLD_RST | SRC_OTHER,
++};
++
++#define GET_SRC(arg)			(arg & 0xF0)
++#define IS_SRC(arg, src)		(GET_SRC(arg) == src)
++#define IS_SRC_SPI(arg)			IS_SRC(arg, SRC_SPI)
++#define IS_SRC_NFC(arg)			IS_SRC(arg, SRC_NFC)
++#define IS_SRC_OTHER(arg)		IS_SRC(arg, SRC_OTHER)
++#define IS_SRC_VALID(arg)		(IS_SRC_SPI(arg) || \
++					IS_SRC_NFC(arg) ||  \
++					IS_SRC_OTHER(arg))
++#define IS_SRC_VALID_PROT(arg)		(IS_SRC_SPI(arg) || \
++					IS_SRC_NFC(arg))
++
++#define IS_RST(arg, type)		((arg & 0xF) == type)
++#define IS_CLD_RST_REQ(arg)		IS_RST(arg, ESE_CLD_RST)
++#define IS_RST_PROT_EN_REQ(arg)		IS_RST(arg, ESE_RST_PROT_EN)
++#define IS_RST_PROT_DIS_REQ(arg)	IS_RST(arg, ESE_RST_PROT_DIS)
++#define IS_RST_PROT_REQ(arg)		(IS_RST_PROT_EN_REQ(arg) || \
++					IS_RST_PROT_DIS_REQ(arg))
++/* This macro evaluates to 1 if prop cmd response is received */
++#define IS_PROP_CMD_RSP(buf)		((buf[0] == NCI_PROP_MSG_RSP) && \
++					((buf[1] == CLD_RST_OID) || \
++					(buf[1] == RST_PROT_OID)))
++
++void wakeup_on_prop_rsp(struct nfc_dev *nfc_dev, uint8_t *buf);
++int nfc_ese_pwr(struct nfc_dev *nfc_dev, unsigned long arg);
++void ese_cold_reset_release(struct nfc_dev *nfc_dev);
++void common_ese_init(struct nfc_dev *nfc_dev);
++void common_ese_exit(struct nfc_dev *nfc_dev);
++
++#endif /* _COMMON_ESE_H_ */
+diff --git a/drivers/nfc/nxp-p61/i2c_drv.c b/drivers/nfc/nxp-p61/i2c_drv.c
+new file mode 100755
+index 000000000..f335386e6
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/i2c_drv.c
+@@ -0,0 +1,549 @@
++/******************************************************************************
++ * Copyright (C) 2015, The Linux Foundation. All rights reserved.
++ * Copyright (C) 2013-2022 NXP
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++/*
++ * Copyright (C) 2010 Trusted Logic S.A.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ */
++
++#include <linux/module.h>
++#include <linux/interrupt.h>
++#include <linux/delay.h>
++#include <linux/uaccess.h>
++#include <linux/gpio.h>
++#ifdef CONFIG_COMPAT
++#include <linux/compat.h>
++#endif
++#include "common_ese.h"
++
++/**
++ * i2c_disable_irq()
++ *
++ * Check if interrupt is disabled or not
++ * and disable interrupt
++ *
++ * Return: int
++ */
++int i2c_disable_irq(struct nfc_dev *dev)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&dev->i2c_dev.irq_enabled_lock, flags);
++	if (dev->i2c_dev.irq_enabled) {
++		disable_irq_nosync(dev->i2c_dev.client->irq);
++		dev->i2c_dev.irq_enabled = false;
++	}
++	spin_unlock_irqrestore(&dev->i2c_dev.irq_enabled_lock, flags);
++
++	return 0;
++}
++
++/**
++ * i2c_enable_irq()
++ *
++ * Check if interrupt is enabled or not
++ * and enable interrupt
++ *
++ * Return: int
++ */
++int i2c_enable_irq(struct nfc_dev *dev)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&dev->i2c_dev.irq_enabled_lock, flags);
++	if (!dev->i2c_dev.irq_enabled) {
++		dev->i2c_dev.irq_enabled = true;
++		enable_irq(dev->i2c_dev.client->irq);
++	}
++	spin_unlock_irqrestore(&dev->i2c_dev.irq_enabled_lock, flags);
++
++	return 0;
++}
++
++static irqreturn_t i2c_irq_handler(int irq, void *dev_id)
++{
++	struct nfc_dev *nfc_dev = dev_id;
++	struct i2c_dev *i2c_dev = &nfc_dev->i2c_dev;
++
++	if (device_may_wakeup(&i2c_dev->client->dev))
++		pm_wakeup_event(&i2c_dev->client->dev, WAKEUP_SRC_TIMEOUT);
++
++	i2c_disable_irq(nfc_dev);
++	wake_up(&nfc_dev->read_wq);
++
++	return IRQ_HANDLED;
++}
++
++int i2c_read(struct nfc_dev *nfc_dev, char *buf, size_t count, int timeout)
++{
++	int ret;
++	struct i2c_dev *i2c_dev = &nfc_dev->i2c_dev;
++	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
++
++	pr_debug("%s: reading %zu bytes.\n", __func__, count);
++
++	if (timeout > NCI_CMD_RSP_TIMEOUT_MS)
++		timeout = NCI_CMD_RSP_TIMEOUT_MS;
++
++	if (count > MAX_NCI_BUFFER_SIZE)
++		count = MAX_NCI_BUFFER_SIZE;
++
++	if (!gpio_get_value(nfc_gpio->irq)) {
++		while (1) {
++			ret = 0;
++			if (!i2c_dev->irq_enabled) {
++				i2c_dev->irq_enabled = true;
++				enable_irq(i2c_dev->client->irq);
++			}
++			if (!gpio_get_value(nfc_gpio->irq)) {
++				if (timeout) {
++					ret = wait_event_interruptible_timeout(
++						nfc_dev->read_wq,
++						!i2c_dev->irq_enabled,
++						msecs_to_jiffies(timeout));
++					if (ret <= 0) {
++						pr_err("%s: timeout error\n",
++						       __func__);
++						goto err;
++					}
++				} else {
++					ret = wait_event_interruptible(
++						nfc_dev->read_wq,
++						!i2c_dev->irq_enabled);
++					if (ret) {
++						pr_err("%s: err wakeup of wq\n",
++						       __func__);
++						goto err;
++					}
++				}
++			}
++			i2c_disable_irq(nfc_dev);
++
++			if (gpio_get_value(nfc_gpio->irq))
++				break;
++			if (!gpio_get_value(nfc_gpio->ven)) {
++				pr_info("%s: releasing read\n", __func__);
++				ret = -EIO;
++				goto err;
++			}
++			/*
++			 * NFC service wanted to close the driver so,
++			 * release the calling reader thread asap.
++			 *
++			 * This can happen in case of nfc node close call from
++			 * eSE HAL in that case the NFC HAL reader thread
++			 * will again call read system call
++			 */
++			if (nfc_dev->release_read) {
++				pr_debug("%s: releasing read\n", __func__);
++				return 0;
++			}
++			pr_warn("%s: spurious interrupt detected\n", __func__);
++		}
++	}
++
++	memset(buf, 0x00, count);
++	/* Read data */
++	ret = i2c_master_recv(nfc_dev->i2c_dev.client, buf, count);
++	if (ret <= 0) {
++		pr_err("%s: returned %d\n", __func__, ret);
++		goto err;
++	}
++	/* check if it's response of cold reset command
++	 * NFC HAL process shouldn't receive this data as
++	 * command was sent by driver
++	 */
++	if (nfc_dev->cold_reset.rsp_pending) {
++		if (IS_PROP_CMD_RSP(buf)) {
++			/* Read data */
++			ret = i2c_master_recv(nfc_dev->i2c_dev.client,
++					      &buf[NCI_PAYLOAD_IDX],
++					      buf[NCI_PAYLOAD_LEN_IDX]);
++			if (ret <= 0) {
++				pr_err("%s: error reading cold rst/prot rsp\n",
++				       __func__);
++				goto err;
++			}
++			wakeup_on_prop_rsp(nfc_dev, buf);
++			/*
++			 * NFC process doesn't know about cold reset command
++			 * being sent as it was initiated by eSE process
++			 * we shouldn't return any data to NFC process
++			 */
++			return 0;
++		}
++	}
++err:
++	return ret;
++}
++
++int i2c_write(struct nfc_dev *nfc_dev, const char *buf, size_t count,
++	      int max_retry_cnt)
++{
++	int ret = -EINVAL;
++	int retry_cnt;
++	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
++
++	if (count > MAX_DL_BUFFER_SIZE)
++		count = MAX_DL_BUFFER_SIZE;
++
++	pr_debug("%s: writing %zu bytes.\n", __func__, count);
++	/*
++	 * Wait for any pending read for max 15ms before write
++	 * This is to avoid any packet corruption during read, when
++	 * the host cmds resets NFCC during any parallel read operation
++	 */
++	for (retry_cnt = 1; retry_cnt <= MAX_WRITE_IRQ_COUNT; retry_cnt++) {
++		if (gpio_get_value(nfc_gpio->irq)) {
++			pr_warn("%s: irq high during write, wait\n", __func__);
++			usleep_range(WRITE_RETRY_WAIT_TIME_US,
++				     WRITE_RETRY_WAIT_TIME_US + 100);
++		} else {
++			break;
++		}
++		if (retry_cnt == MAX_WRITE_IRQ_COUNT &&
++		    gpio_get_value(nfc_gpio->irq)) {
++			pr_warn("%s: allow after maximum wait\n", __func__);
++		}
++	}
++
++	for (retry_cnt = 1; retry_cnt <= max_retry_cnt; retry_cnt++) {
++		ret = i2c_master_send(nfc_dev->i2c_dev.client, buf, count);
++		if (ret <= 0) {
++			pr_warn("%s: write failed ret(%d), maybe in standby\n",
++				__func__, ret);
++			usleep_range(WRITE_RETRY_WAIT_TIME_US,
++				     WRITE_RETRY_WAIT_TIME_US + 100);
++		} else if (ret != count) {
++			pr_err("%s: failed to write %d\n", __func__, ret);
++			ret = -EIO;
++		} else if (ret == count)
++			break;
++	}
++	return ret;
++}
++
++ssize_t nfc_i2c_dev_read(struct file *filp, char __user *buf, size_t count,
++			 loff_t *offset)
++{
++	int ret;
++	struct nfc_dev *nfc_dev = (struct nfc_dev *)filp->private_data;
++
++	if (!nfc_dev) {
++		pr_err("%s: device doesn't exist anymore\n", __func__);
++		return -ENODEV;
++	}
++	mutex_lock(&nfc_dev->read_mutex);
++	if (filp->f_flags & O_NONBLOCK) {
++		ret = i2c_master_recv(nfc_dev->i2c_dev.client, nfc_dev->read_kbuf, count);
++		pr_debug("%s: NONBLOCK read ret = %d\n", __func__, ret);
++	} else {
++		ret = i2c_read(nfc_dev, nfc_dev->read_kbuf, count, 0);
++	}
++	if (ret > 0) {
++		if (copy_to_user(buf, nfc_dev->read_kbuf, ret)) {
++			pr_warn("%s: failed to copy to user space\n", __func__);
++			ret = -EFAULT;
++		}
++	}
++	mutex_unlock(&nfc_dev->read_mutex);
++	return ret;
++}
++
++ssize_t nfc_i2c_dev_write(struct file *filp, const char __user *buf,
++			  size_t count, loff_t *offset)
++{
++	int ret;
++	struct nfc_dev *nfc_dev = (struct nfc_dev *)filp->private_data;
++
++	if (count > MAX_DL_BUFFER_SIZE)
++		count = MAX_DL_BUFFER_SIZE;
++
++	if (!nfc_dev) {
++		pr_err("%s: device doesn't exist anymore\n", __func__);
++		return -ENODEV;
++	}
++
++	mutex_lock(&nfc_dev->write_mutex);
++	if (copy_from_user(nfc_dev->write_kbuf, buf, count)) {
++		pr_err("%s: failed to copy from user space\n", __func__);
++		mutex_unlock(&nfc_dev->write_mutex);
++		return -EFAULT;
++	}
++	ret = i2c_write(nfc_dev, nfc_dev->write_kbuf, count, NO_RETRY);
++	mutex_unlock(&nfc_dev->write_mutex);
++	return ret;
++}
++
++static const struct file_operations nfc_i2c_dev_fops = {
++	.owner = THIS_MODULE,
++	.llseek = no_llseek,
++	.read = nfc_i2c_dev_read,
++	.write = nfc_i2c_dev_write,
++	.open = nfc_dev_open,
++	.flush = nfc_dev_flush,
++	.release = nfc_dev_close,
++	.unlocked_ioctl = nfc_dev_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl = nfc_dev_compat_ioctl,
++#endif
++};
++
++int nfc_i2c_dev_probe(struct i2c_client *client, const struct i2c_device_id *id)
++{
++	int ret = 0;
++	struct nfc_dev *nfc_dev = NULL;
++	struct i2c_dev *i2c_dev = NULL;
++	struct platform_configs *nfc_configs = NULL;
++	struct platform_gpio *nfc_gpio = NULL;
++	pr_debug("%s: enter\n", __func__);
++	nfc_dev = kzalloc(sizeof(struct nfc_dev), GFP_KERNEL);
++	if (nfc_dev == NULL) {
++		ret = -ENOMEM;
++		goto err;
++	}
++	nfc_configs = &nfc_dev->configs;
++	nfc_gpio = &nfc_configs->gpio;
++	/* retrieve details of gpios from dt */
++	ret = nfc_parse_dt(&client->dev,nfc_configs, PLATFORM_IF_I2C);
++	if (ret) {
++		pr_err("%s: failed to parse dt\n", __func__);
++		goto err_free_nfc_dev;
++	}
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
++		pr_err("%s: need I2C_FUNC_I2C\n", __func__);
++		ret = -ENODEV;
++		goto err_free_nfc_dev;
++	}
++	nfc_dev->read_kbuf = kzalloc(MAX_NCI_BUFFER_SIZE, GFP_DMA | GFP_KERNEL);
++	if (!nfc_dev->read_kbuf) {
++		ret = -ENOMEM;
++		goto err_free_nfc_dev;
++	}
++	nfc_dev->write_kbuf = kzalloc(MAX_DL_BUFFER_SIZE, GFP_DMA | GFP_KERNEL);
++	if (!nfc_dev->write_kbuf) {
++		ret = -ENOMEM;
++		goto err_free_read_kbuf;
++	}
++	nfc_dev->interface = PLATFORM_IF_I2C;
++	nfc_dev->nfc_state = NFC_STATE_NCI;
++	nfc_dev->i2c_dev.client = client;
++	i2c_dev = &nfc_dev->i2c_dev;
++	nfc_dev->nfc_read = i2c_read;
++	nfc_dev->nfc_write = i2c_write;
++	nfc_dev->nfc_enable_intr = i2c_enable_irq;
++	nfc_dev->nfc_disable_intr = i2c_disable_irq;
++	ret = configure_gpio(nfc_gpio->ven, GPIO_OUTPUT);
++	if (ret) {
++		pr_err("%s: unable to request nfc reset gpio [%d]\n", __func__,
++		       nfc_gpio->ven);
++		goto err_free_write_kbuf;
++	}
++	ret = configure_gpio(nfc_gpio->irq, GPIO_IRQ);
++	if (ret <= 0) {
++		pr_err("%s: unable to request nfc irq gpio [%d]\n", __func__,
++		       nfc_gpio->irq);
++		goto err_free_gpio;
++	}
++	client->irq = ret;
++	ret = configure_gpio(nfc_gpio->dwl_req, GPIO_OUTPUT);
++	if (ret) {
++		pr_err("%s: unable to request nfc firm downl gpio [%d]\n",
++		       __func__, nfc_gpio->dwl_req);
++	}
++	/* init mutex and queues */
++	init_waitqueue_head(&nfc_dev->read_wq);
++	mutex_init(&nfc_dev->read_mutex);
++	mutex_init(&nfc_dev->write_mutex);
++	mutex_init(&nfc_dev->dev_ref_mutex);
++	spin_lock_init(&i2c_dev->irq_enabled_lock);
++	common_ese_init(nfc_dev);
++	ret = nfc_misc_register(nfc_dev, &nfc_i2c_dev_fops, DEV_COUNT,
++				NFC_CHAR_DEV_NAME, CLASS_NAME);
++	if (ret) {
++		pr_err("%s: nfc_misc_register failed\n", __func__);
++		goto err_mutex_destroy;
++	}
++	/* interrupt initializations */
++	pr_info("%s: requesting IRQ %d\n", __func__, client->irq);
++	i2c_dev->irq_enabled = true;
++	ret = request_irq(client->irq, i2c_irq_handler, IRQF_TRIGGER_HIGH,
++			  client->name, nfc_dev);
++	if (ret) {
++		pr_err("%s: request_irq failed\n", __func__);
++		goto err_nfc_misc_unregister;
++	}
++	i2c_disable_irq(nfc_dev);
++	gpio_set_ven(nfc_dev, 1);
++	gpio_set_ven(nfc_dev, 0);
++	gpio_set_ven(nfc_dev, 1);
++	device_init_wakeup(&client->dev, true);
++	i2c_set_clientdata(client, nfc_dev);
++	i2c_dev->irq_wake_up = false;
++
++	pr_info("%s: probing nfc i2c successfully\n", __func__);
++	return 0;
++err_nfc_misc_unregister:
++	nfc_misc_unregister(nfc_dev, DEV_COUNT);
++err_mutex_destroy:
++	mutex_destroy(&nfc_dev->dev_ref_mutex);
++	mutex_destroy(&nfc_dev->read_mutex);
++	mutex_destroy(&nfc_dev->write_mutex);
++err_free_gpio:
++	gpio_free_all(nfc_dev);
++err_free_write_kbuf:
++	kfree(nfc_dev->write_kbuf);
++err_free_read_kbuf:
++	kfree(nfc_dev->read_kbuf);
++err_free_nfc_dev:
++	kfree(nfc_dev);
++err:
++	pr_err("%s: probing not successful, check hardware\n", __func__);
++	return ret;
++}
++
++int nfc_i2c_dev_remove(struct i2c_client *client)
++{
++	int ret = 0;
++	struct nfc_dev *nfc_dev = NULL;
++
++	pr_info("%s: remove device\n", __func__);
++	nfc_dev = i2c_get_clientdata(client);
++	if (!nfc_dev) {
++		pr_err("%s: device doesn't exist anymore\n", __func__);
++		ret = -ENODEV;
++		return ret;
++	}
++	if (nfc_dev->dev_ref_count > 0) {
++		pr_err("%s: device already in use\n", __func__);
++		return -EBUSY;
++	}
++	device_init_wakeup(&client->dev, false);
++	free_irq(client->irq, nfc_dev);
++	nfc_misc_unregister(nfc_dev, DEV_COUNT);
++	mutex_destroy(&nfc_dev->read_mutex);
++	mutex_destroy(&nfc_dev->write_mutex);
++	gpio_free_all(nfc_dev);
++	kfree(nfc_dev->read_kbuf);
++	kfree(nfc_dev->write_kbuf);
++	kfree(nfc_dev);
++	return ret;
++}
++
++int nfc_i2c_dev_suspend(struct device *device)
++{
++	struct i2c_client *client = to_i2c_client(device);
++	struct nfc_dev *nfc_dev = i2c_get_clientdata(client);
++	struct i2c_dev *i2c_dev = NULL;
++	if (!nfc_dev) {
++		pr_err("%s: device doesn't exist anymore\n", __func__);
++		return -ENODEV;
++	}
++	i2c_dev = &nfc_dev->i2c_dev;
++
++	if (device_may_wakeup(&client->dev) && i2c_dev->irq_enabled) {
++		if (!enable_irq_wake(client->irq))
++			i2c_dev->irq_wake_up = true;
++	}
++	pr_debug("%s: irq_wake_up = %d", __func__, i2c_dev->irq_wake_up);
++	return 0;
++}
++
++int nfc_i2c_dev_resume(struct device *device)
++{
++	struct i2c_client *client = to_i2c_client(device);
++	struct nfc_dev *nfc_dev = i2c_get_clientdata(client);
++	struct i2c_dev *i2c_dev = NULL;
++	if (!nfc_dev) {
++		pr_err("%s: device doesn't exist anymore\n", __func__);
++		return -ENODEV;
++	}
++	i2c_dev = &nfc_dev->i2c_dev;
++
++	if (device_may_wakeup(&client->dev) && i2c_dev->irq_wake_up) {
++		if (!disable_irq_wake(client->irq))
++			i2c_dev->irq_wake_up = false;
++	}
++	pr_debug("%s: irq_wake_up = %d", __func__, i2c_dev->irq_wake_up);
++	return 0;
++}
++
++static const struct i2c_device_id nfc_i2c_dev_id[] = { { NFC_I2C_DEV_ID, 0 },
++						       {} };
++
++static const struct of_device_id nfc_i2c_dev_match_table[] = {
++	{
++		.compatible = NFC_I2C_DRV_STR,
++	},
++	{}
++};
++
++static const struct dev_pm_ops nfc_i2c_dev_pm_ops = { SET_SYSTEM_SLEEP_PM_OPS(
++	nfc_i2c_dev_suspend, nfc_i2c_dev_resume) };
++
++static struct i2c_driver nfc_i2c_dev_driver = {
++	.id_table = nfc_i2c_dev_id,
++	.probe = nfc_i2c_dev_probe,
++	.remove = nfc_i2c_dev_remove,
++	.driver = {
++		.name = NFC_I2C_DRV_STR,
++		.pm = &nfc_i2c_dev_pm_ops,
++		.of_match_table = nfc_i2c_dev_match_table,
++		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
++	},
++};
++
++MODULE_DEVICE_TABLE(of, nfc_i2c_dev_match_table);
++
++static int __init nfc_i2c_dev_init(void)
++{
++	int ret = 0;
++
++	pr_info("%s: Loading NXP NFC I2C driver\n", __func__);
++	ret = i2c_add_driver(&nfc_i2c_dev_driver);
++	if (ret != 0)
++		pr_err("%s: NFC I2C add driver error ret %d\n", __func__, ret);
++	return ret;
++}
++
++module_init(nfc_i2c_dev_init);
++
++static void __exit nfc_i2c_dev_exit(void)
++{
++	pr_info("%s: Unloading NXP NFC I2C driver\n", __func__);
++	i2c_del_driver(&nfc_i2c_dev_driver);
++}
++
++module_exit(nfc_i2c_dev_exit);
++
++MODULE_DESCRIPTION("NXP NFC I2C driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/nfc/nxp-p61/i2c_drv.h b/drivers/nfc/nxp-p61/i2c_drv.h
+new file mode 100755
+index 000000000..1508fd416
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/i2c_drv.h
+@@ -0,0 +1,46 @@
++/******************************************************************************
++ * Copyright (C) 2015, The Linux Foundation. All rights reserved.
++ * Copyright (C) 2019-2021 NXP
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++#ifndef _I2C_DRV_H_
++#define _I2C_DRV_H_
++
++#include <linux/i2c.h>
++
++/* kept same as dts */
++#define NFC_I2C_DRV_STR			"nxp,pn544"
++#define NFC_I2C_DEV_ID			"pn553"
++
++/* Interface specific parameters */
++struct i2c_dev {
++	struct i2c_client *client;
++	/* IRQ parameters */
++	bool irq_enabled;
++	spinlock_t irq_enabled_lock;
++	/* NFC_IRQ wake-up state */
++	bool irq_wake_up;
++};
++
++long nfc_i2c_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long arg);
++int nfc_i2c_dev_probe(struct i2c_client *client,
++		      const struct i2c_device_id *id);
++int nfc_i2c_dev_remove(struct i2c_client *client);
++int nfc_i2c_dev_suspend(struct device *device);
++int nfc_i2c_dev_resume(struct device *device);
++
++#endif /* _I2C_DRV_H_ */
+diff --git a/drivers/nfc/nxp-p61/p73.c b/drivers/nfc/nxp-p61/p73.c
+new file mode 100755
+index 000000000..ada2d36b6
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/p73.c
+@@ -0,0 +1,1079 @@
++/******************************************************************************
++ *
++ *  Copyright 2012-2022 NXP
++ *   *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++
++/**
++* \addtogroup spi_driver
++*
++* @{ */
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/fs.h>
++#include <linux/slab.h>
++#include <linux/init.h>
++#include <linux/list.h>
++#include <linux/irq.h>
++#include <linux/jiffies.h>
++#include <linux/uaccess.h>
++#include <linux/delay.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/platform_device.h>
++#include <linux/gpio.h>
++#include <linux/of_gpio.h>
++#include <linux/miscdevice.h>
++#include <linux/spinlock.h>
++#include <linux/spi/spi.h>
++#include <linux/sched.h>
++#include <linux/poll.h>
++#include <linux/ktime.h>
++#include <linux/regulator/consumer.h>
++#include "p73.h"
++#include "common_ese.h"
++
++#define DRAGON_P61 1
++
++/* Device driver's configuration macro */
++/* Macro to configure poll/interrupt based req*/
++#undef P61_IRQ_ENABLE
++//#define P61_IRQ_ENABLE
++
++/* Macro to configure Hard/Soft reset to P61 */
++//#define P61_HARD_RESET
++#undef P61_HARD_RESET
++
++#ifdef P61_HARD_RESET
++static struct regulator *p61_regulator = NULL;
++#else
++#endif
++
++#define P61_IRQ   33		/* this is the same used in omap3beagle.c */
++#define P61_RST  138
++
++/* Macro to define SPI clock frequency */
++
++//#define P61_SPI_CLOCK_7Mzh
++#undef P61_SPI_CLOCK_7Mzh
++#undef P61_SPI_CLOCK_13_3_Mzh
++#undef P61_SPI_CLOCK_8Mzh
++#undef P61_SPI_CLOCK_20Mzh
++#define P61_SPI_CLOCK_25Mzh
++
++#ifdef P61_SPI_CLOCK_13_3_Mzh
++//#define P61_SPI_CLOCK 13300000L;Further debug needed
++#define P61_SPI_CLOCK     19000000L;
++#else
++#ifdef P61_SPI_CLOCK_7Mzh
++#define P61_SPI_CLOCK     7000000L;
++#else
++#ifdef P61_SPI_CLOCK_8Mzh
++#define P61_SPI_CLOCK     8000000L;
++#else
++#ifdef P61_SPI_CLOCK_20Mzh
++#define P61_SPI_CLOCK     20000000L;
++#else
++#ifdef P61_SPI_CLOCK_25Mzh
++#define P61_SPI_CLOCK     25000000L;
++#else
++#define P61_SPI_CLOCK     4000000L;
++#endif
++#endif
++#endif
++#endif
++#endif
++
++/* size of maximum read/write buffer supported by driver */
++#ifdef MAX_BUFFER_SIZE
++#undef MAX_BUFFER_SIZE
++#endif //MAX_BUFFER_SIZE
++#define MAX_BUFFER_SIZE   780U
++
++/* Different driver debug lever */
++enum P61_DEBUG_LEVEL {
++	P61_DEBUG_OFF,
++	P61_FULL_DEBUG
++};
++
++#define READ_THROUGH_PUT 0x01
++#define WRITE_THROUGH_PUT 0x02
++#define MXAX_THROUGH_PUT_TIME 999000L
++/* Variable to store current debug level request by ioctl */
++static unsigned char debug_level = 1;
++
++#define P61_DBG_MSG(msg...)  \
++        switch(1/*debug_level*/)      \
++        {                        \
++        case P61_DEBUG_OFF:      \
++        break;                 \
++        case P61_FULL_DEBUG:     \
++        printk(KERN_INFO "[NXP-P61] :  " msg); \
++        break; \
++        default:                 \
++        printk(KERN_ERR "[NXP-P61] :  Wrong debug level %d", debug_level); \
++        break; \
++        } \
++
++#define P61_ERR_MSG(msg...) printk(KERN_ERR "[NFC-P61] : " msg );
++
++/* Device specific macro and structure */
++struct p61_dev {
++	wait_queue_head_t read_wq;	/* wait queue for read interrupt */
++	struct mutex read_mutex;	/* read mutex */
++	struct mutex write_mutex;	/* write mutex */
++	struct spi_device *spi;	/* spi device structure */
++	struct miscdevice p61_device;	/* char device as misc driver */
++	unsigned int rst_gpio;	/* SW Reset gpio */
++	unsigned int irq_gpio;	/* P61 will interrupt DH for any ntf */
++	bool irq_enabled;	/* flag to indicate irq is used */
++	unsigned char enable_poll_mode;	/* enable the poll mode */
++	spinlock_t irq_enabled_lock;	/*spin lock for read irq */
++	struct device *nfcc_device;	/*nfcc driver handle for driver to driver comm */
++	struct nfc_dev *nfcc_data;
++	const char *nfcc_name;
++};
++
++/* T==1 protocol specific global data */
++const unsigned char SOF = 0xA5u;
++struct p61_through_put {
++	ktime_t rstart_tv;
++	ktime_t rstop_tv;
++	ktime_t wstart_tv;
++	ktime_t wstop_tv;
++	unsigned long total_through_put_wbytes;
++	unsigned long total_through_put_rbytes;
++	unsigned long total_through_put_rtime;
++	unsigned long total_through_put_wtime;
++	bool enable_through_put_measure;
++};
++static struct p61_through_put p61_through_put_t;
++
++static void p61_start_throughput_measurement(unsigned int type);
++static void p61_stop_throughput_measurement(unsigned int type, int no_of_bytes);
++
++static void p61_start_throughput_measurement(unsigned int type)
++{
++	if (type == READ_THROUGH_PUT) {
++		memset(&p61_through_put_t.rstart_tv, 0x00, sizeof(ktime_t));
++		p61_through_put_t.rstart_tv = ktime_get();
++	} else if (type == WRITE_THROUGH_PUT) {
++		memset(&p61_through_put_t.wstart_tv, 0x00, sizeof(ktime_t));
++		p61_through_put_t.wstart_tv = ktime_get();
++
++	} else {
++		P61_DBG_MSG(KERN_ALERT " p61_start_throughput_measurement: wrong type = %d",
++			    type);
++	}
++
++}
++
++static void p61_stop_throughput_measurement(unsigned int type, int no_of_bytes)
++{
++	if (type == READ_THROUGH_PUT) {
++		memset(&p61_through_put_t.rstop_tv, 0x00, sizeof(ktime_t));
++		p61_through_put_t.rstop_tv = ktime_get();
++		p61_through_put_t.total_through_put_rbytes += no_of_bytes;
++		p61_through_put_t.total_through_put_rtime += (long)ktime_to_ns(ktime_sub(
++					p61_through_put_t.rstop_tv, p61_through_put_t.rstart_tv)) / 1000;
++
++		if (p61_through_put_t.total_through_put_rtime >=
++		    MXAX_THROUGH_PUT_TIME) {
++			printk(KERN_ALERT " **************** Read Throughput: **************");
++			printk(KERN_ALERT " No of Read Bytes = %ld",
++			       p61_through_put_t.total_through_put_rbytes);
++			printk(KERN_ALERT " Total Read Time (uSec) = %ld",
++			       p61_through_put_t.total_through_put_rtime);
++			p61_through_put_t.total_through_put_rbytes = 0;
++			p61_through_put_t.total_through_put_rtime = 0;
++			printk(KERN_ALERT " **************** Read Throughput: **************");
++		}
++		printk(KERN_ALERT " No of Read Bytes = %ld",
++		       p61_through_put_t.total_through_put_rbytes);
++		printk(KERN_ALERT " Total Read Time (uSec) = %ld",
++		       p61_through_put_t.total_through_put_rtime);
++	} else if (type == WRITE_THROUGH_PUT) {
++		memset(&p61_through_put_t.wstop_tv, 0x00, sizeof(ktime_t));
++		p61_through_put_t.wstop_tv = ktime_get();
++		p61_through_put_t.total_through_put_wbytes += no_of_bytes;
++		p61_through_put_t.total_through_put_wtime += (long)ktime_to_ns(ktime_sub(
++					p61_through_put_t.wstop_tv, p61_through_put_t.wstart_tv)) / 1000;
++
++		if (p61_through_put_t.total_through_put_wtime >=
++		    MXAX_THROUGH_PUT_TIME) {
++			printk(KERN_ALERT " **************** Write Throughput: **************");
++			printk(KERN_ALERT " No of Write Bytes = %ld",
++			       p61_through_put_t.total_through_put_wbytes);
++			printk(KERN_ALERT " Total Write Time (uSec) = %ld",
++			       p61_through_put_t.total_through_put_wtime);
++			p61_through_put_t.total_through_put_wbytes = 0;
++			p61_through_put_t.total_through_put_wtime = 0;
++			printk(KERN_ALERT " **************** WRITE Throughput: **************");
++		}
++		printk(KERN_ALERT " No of Write Bytes = %ld",
++		       p61_through_put_t.total_through_put_wbytes);
++		printk(KERN_ALERT " Total Write Time (uSec) = %ld",
++		       p61_through_put_t.total_through_put_wtime);
++	} else {
++		printk(KERN_ALERT " p61_stop_throughput_measurement: wrong type = %u", type);
++	}
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief Will be called on device close to release resources
++ *
++ * \param[in]       struct inode *
++ * \param[in]       struct file *
++ *
++ * \retval 0 if ok.
++ *
++*/
++static int ese_dev_release(struct inode *inode, struct file *filp)
++{
++	struct p61_dev *p61_dev = NULL;
++	printk(KERN_ALERT "Enter %s: ESE driver release \n", __func__);
++	p61_dev = filp->private_data;
++	nfc_ese_pwr(p61_dev->nfcc_data, ESE_RST_PROT_DIS);
++	printk(KERN_ALERT "Exit %s: ESE driver release \n", __func__);
++	return 0;
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief Called from SPI LibEse to initilaize the P61 device
++ *
++ * \param[in]       struct inode *
++ * \param[in]       struct file *
++ *
++ * \retval 0 if ok.
++ *
++*/
++
++static int p61_dev_open(struct inode *inode, struct file *filp)
++{
++
++	struct p61_dev
++	*p61_dev = container_of(filp->private_data,
++				struct p61_dev,
++				p61_device);
++
++	/* Find the NFC parent device if it exists. */
++	if (p61_dev != NULL && p61_dev->nfcc_data == NULL) {
++		struct device *nfc_dev = bus_find_device_by_name(&i2c_bus_type, NULL,
++					 p61_dev->nfcc_name);
++		if (!nfc_dev) {
++			P61_ERR_MSG("%s: cannot find NFC controller '%s'\n", __func__,
++				    p61_dev->nfcc_name);
++			return -ENODEV;
++		}
++		p61_dev->nfcc_data = dev_get_drvdata(nfc_dev);
++		if (!p61_dev->nfcc_data) {
++			P61_ERR_MSG("%s: cannot find NFC controller device data\n", __func__);
++			put_device(nfc_dev);
++			return -ENODEV;
++		}
++		P61_DBG_MSG("%s: NFC controller found\n", __func__);
++		p61_dev->nfcc_device = nfc_dev;
++	}
++	filp->private_data = p61_dev;
++
++	P61_DBG_MSG("%s : Major No: %d, Minor No: %d\n", __func__, imajor(inode),
++		    iminor(inode));
++
++	return 0;
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief To configure the P61_SET_PWR/P61_SET_DBG/P61_SET_POLL
++ * \n         P61_SET_PWR - hard reset (arg=2), soft reset (arg=1)
++ * \n         P61_SET_DBG - Enable/Disable (based on arg value) the driver logs
++ * \n         P61_SET_POLL - Configure the driver in poll (arg = 1), interrupt (arg = 0) based read operation
++ * \param[in]       struct file *
++ * \param[in]       unsigned int
++ * \param[in]       unsigned long
++ *
++ * \retval 0 if ok.
++ *
++*/
++
++static long p61_dev_ioctl(struct file *filp, unsigned int cmd,
++			  unsigned long arg)
++{
++	int ret = 0;
++	struct p61_dev *p61_dev = NULL;
++
++	unsigned char buf[100];
++
++	P61_DBG_MSG(KERN_ALERT "p61_dev_ioctl-Enter %u arg = %ld\n", cmd, arg);
++	p61_dev = filp->private_data;
++
++	switch (cmd) {
++	case P61_SET_PWR:
++		if (arg == 2) {
++#ifdef P61_HARD_RESET
++			P61_DBG_MSG(KERN_ALERT " Disabling p61_regulator");
++			if (p61_regulator != NULL) {
++				regulator_disable(p61_regulator);
++				msleep(50);
++				regulator_enable(p61_regulator);
++				P61_DBG_MSG(KERN_ALERT " Enabling p61_regulator");
++			} else {
++				P61_ERR_MSG(KERN_ALERT " ERROR : p61_regulator is not enabled");
++			}
++#endif
++
++		} else if (arg == 1) {
++			P61_DBG_MSG(KERN_ALERT " Soft Reset");
++			//gpio_set_value(p61_dev->rst_gpio, 1);
++			//msleep(20);
++			gpio_set_value(p61_dev->rst_gpio, 0);
++			msleep(50);
++			ret = spi_read(p61_dev->spi, (void *)buf, sizeof(buf));
++			msleep(50);
++			gpio_set_value(p61_dev->rst_gpio, 1);
++			msleep(20);
++
++		}
++		break;
++
++	case P61_SET_DBG:
++		debug_level = (unsigned char)arg;
++		P61_DBG_MSG(KERN_INFO "[NXP-P61] -  Debug level %d",
++			    debug_level);
++		break;
++
++	case P61_SET_POLL:
++
++		p61_dev->enable_poll_mode = (unsigned char)arg;
++		if (p61_dev->enable_poll_mode == 0) {
++			P61_DBG_MSG(KERN_INFO "[NXP-P61] - IRQ Mode is set \n");
++		} else {
++			P61_DBG_MSG(KERN_INFO "[NXP-P61] - Poll Mode is set \n");
++			p61_dev->enable_poll_mode = 1;
++		}
++		break;
++	case P61_SET_SPM_PWR:
++		P61_DBG_MSG(KERN_ALERT " P61_SET_SPM_PWR: enter");
++		ret = nfc_ese_pwr(p61_dev->nfcc_data, arg);
++		P61_DBG_MSG(KERN_ALERT " P61_SET_SPM_PWR: exit");
++		break;
++	case P61_GET_SPM_STATUS:
++		P61_DBG_MSG(KERN_ALERT " P61_GET_SPM_STATUS: enter");
++		ret = nfc_ese_pwr(p61_dev->nfcc_data, ESE_POWER_STATE);
++		P61_DBG_MSG(KERN_ALERT " P61_GET_SPM_STATUS: exit");
++		break;
++	case P61_SET_DWNLD_STATUS:
++		P61_DBG_MSG(KERN_ALERT " P61_SET_DWNLD_STATUS: enter");
++		//ret = nfc_dev_ioctl(filp, PN544_SET_DWNLD_STATUS, arg);
++		P61_DBG_MSG(KERN_ALERT " P61_SET_DWNLD_STATUS: =%lu exit", arg);
++		break;
++	case P61_SET_THROUGHPUT:
++		p61_through_put_t.enable_through_put_measure = true;
++		P61_DBG_MSG(KERN_INFO "[NXP-P61] -  P61_SET_THROUGHPUT enable %d",
++			    p61_through_put_t.enable_through_put_measure);
++		break;
++	case P61_GET_ESE_ACCESS:
++		P61_DBG_MSG(KERN_ALERT " P61_GET_ESE_ACCESS: enter");
++		//ret = nfc_dev_ioctl(filp, P544_GET_ESE_ACCESS, arg);
++		P61_DBG_MSG(KERN_ALERT " P61_GET_ESE_ACCESS ret: %d exit", ret);
++		break;
++	case P61_SET_POWER_SCHEME:
++		P61_DBG_MSG(KERN_ALERT " P61_SET_POWER_SCHEME: enter");
++		//ret = nfc_dev_ioctl(filp, P544_SET_POWER_SCHEME, arg);
++		P61_DBG_MSG(KERN_ALERT " P61_SET_POWER_SCHEME ret: %d exit",
++			    ret);
++		break;
++	case P61_INHIBIT_PWR_CNTRL:
++		P61_DBG_MSG(KERN_ALERT " P61_INHIBIT_PWR_CNTRL: enter");
++		//ret = nfc_dev_ioctl(filp, P544_SECURE_TIMER_SESSION, arg);
++		P61_DBG_MSG(KERN_ALERT " P61_INHIBIT_PWR_CNTRL ret: %d exit",
++			    ret);
++		break;
++	case ESE_PERFORM_COLD_RESET:
++		P61_DBG_MSG(KERN_ALERT " ESE_PERFORM_COLD_RESET: enter");
++		ret = nfc_ese_pwr(p61_dev->nfcc_data, ESE_CLD_RST);
++		P61_DBG_MSG(KERN_ALERT " ESE_PERFORM_COLD_RESET ret: %d exit", ret);
++		break;
++	case PERFORM_RESET_PROTECTION:
++		P61_DBG_MSG(KERN_ALERT " PERFORM_RESET_PROTECTION: enter");
++		ret = nfc_ese_pwr(p61_dev->nfcc_data,
++				  (arg == 1 ? ESE_RST_PROT_EN : ESE_RST_PROT_DIS));
++		P61_DBG_MSG(KERN_ALERT " PERFORM_RESET_PROTECTION ret: %d exit", ret);
++		break;
++	default:
++		P61_DBG_MSG(KERN_ALERT " Error case");
++		ret = -EINVAL;
++	}
++
++	P61_DBG_MSG(KERN_ALERT "p61_dev_ioctl-exit %u arg = %lu\n", cmd, arg);
++	return ret;
++}
++
++#ifdef CONFIG_COMPAT
++/**
++ * \ingroup spi_driver
++ * \brief To configure the P61_SET_PWR/P61_SET_DBG/P61_SET_POLL
++ * \n         P61_SET_PWR - hard reset (arg=2), soft reset (arg=1)
++ * \n         P61_SET_DBG - Enable/Disable (based on arg value) the driver logs
++ * \n         P61_SET_POLL - Configure the driver in poll (arg = 1), interrupt (arg = 0) based read operation
++ * \param[in]       struct file *
++ * \param[in]       unsigned int
++ * \param[in]       unsigned long
++ *
++ * \retval 0 if ok.
++ *
++*/
++
++static long p61_dev_compat_ioctl(struct file *filp, unsigned int cmd,
++			  unsigned long arg)
++{
++	int ret = 0;
++	arg = (compat_u64)arg;
++	P61_DBG_MSG(KERN_ALERT "p61_dev_compat_ioctl-Enter %u arg = %ld\n", cmd, arg);
++	pr_debug("%s: cmd = %x arg = %zx\n", __func__, cmd, arg);
++	ret = p61_dev_ioctl(filp, cmd, arg);
++	return ret;
++}
++#endif
++
++/**
++ * \ingroup spi_driver
++ * \brief Write data to P61 on SPI
++ *
++ * \param[in]       struct file *
++ * \param[in]       const char *
++ * \param[in]       size_t
++ * \param[in]       loff_t *
++ *
++ * \retval data size
++ *
++*/
++
++static ssize_t p61_dev_write(struct file *filp, const char *buf, size_t count,
++			     loff_t * offset)
++{
++
++	int ret = -1;
++	struct p61_dev *p61_dev;
++	unsigned char tx_buffer[MAX_BUFFER_SIZE];
++
++	P61_DBG_MSG(KERN_ALERT "p61_dev_write -Enter count %zu\n", count);
++
++	p61_dev = filp->private_data;
++
++	mutex_lock(&p61_dev->write_mutex);
++	if (count > MAX_BUFFER_SIZE)
++		count = MAX_BUFFER_SIZE;
++
++	memset(&tx_buffer[0], 0, sizeof(tx_buffer));
++	if (copy_from_user(&tx_buffer[0], &buf[0], count)) {
++		P61_ERR_MSG("%s : failed to copy from user space\n", __func__);
++		mutex_unlock(&p61_dev->write_mutex);
++		return -EFAULT;
++	}
++	if (p61_through_put_t.enable_through_put_measure)
++		p61_start_throughput_measurement(WRITE_THROUGH_PUT);
++	/* Write data */
++	ret = spi_write(p61_dev->spi, &tx_buffer[0], count);
++	if (ret < 0) {
++		ret = -EIO;
++	} else {
++		ret = count;
++		if (p61_through_put_t.enable_through_put_measure)
++			p61_stop_throughput_measurement(WRITE_THROUGH_PUT, ret);
++	}
++
++	mutex_unlock(&p61_dev->write_mutex);
++	P61_DBG_MSG(KERN_ALERT "p61_dev_write ret %d- Exit \n", ret);
++	return ret;
++}
++
++#ifdef P61_IRQ_ENABLE
++
++/**
++ * \ingroup spi_driver
++ * \brief To disable IRQ
++ *
++ * \param[in]       struct p61_dev *
++ *
++ * \retval void
++ *
++*/
++
++static void p61_disable_irq(struct p61_dev *p61_dev)
++{
++	unsigned long flags;
++
++	P61_DBG_MSG("Entry : %s\n", __FUNCTION__);
++
++	spin_lock_irqsave(&p61_dev->irq_enabled_lock, flags);
++	if (p61_dev->irq_enabled) {
++		disable_irq_nosync(p61_dev->spi->irq);
++		p61_dev->irq_enabled = false;
++	}
++	spin_unlock_irqrestore(&p61_dev->irq_enabled_lock, flags);
++
++	P61_DBG_MSG("Exit : %s\n", __FUNCTION__);
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief Will get called when interrupt line asserted from P61
++ *
++ * \param[in]       int
++ * \param[in]       void *
++ *
++ * \retval IRQ handle
++ *
++*/
++
++static irqreturn_t p61_dev_irq_handler(int irq, void *dev_id)
++{
++	struct p61_dev *p61_dev = dev_id;
++
++	P61_DBG_MSG("Entry : %s\n", __FUNCTION__);
++	p61_disable_irq(p61_dev);
++
++	/* Wake up waiting readers */
++	wake_up(&p61_dev->read_wq);
++
++	P61_DBG_MSG("Exit : %s\n", __FUNCTION__);
++	return IRQ_HANDLED;
++}
++#endif
++
++/**
++ * \ingroup spi_driver
++ * \brief Used to read data from P61 in Poll/interrupt mode configured using ioctl call
++ *
++ * \param[in]       struct file *
++ * \param[in]       char *
++ * \param[in]       size_t
++ * \param[in]       loff_t *
++ *
++ * \retval read size
++ *
++*/
++
++static ssize_t p61_dev_read(struct file *filp, char *buf, size_t count,
++			    loff_t * offset)
++{
++	int ret = -EIO;
++	struct p61_dev *p61_dev = filp->private_data;
++	unsigned char rx_buffer[MAX_BUFFER_SIZE];
++
++//	P61_DBG_MSG("p61_dev_read count %zu - Enter \n", count);
++
++	mutex_lock(&p61_dev->read_mutex);
++	if (count > MAX_BUFFER_SIZE) {
++		count = MAX_BUFFER_SIZE;
++	}
++
++	memset(&rx_buffer[0], 0x00, sizeof(rx_buffer));
++
++	if (p61_dev->enable_poll_mode) {
++		P61_DBG_MSG(" %s Poll Mode Enabled \n", __FUNCTION__);
++
++		P61_DBG_MSG(KERN_INFO "SPI_READ returned 0x%zu", count);
++		ret = spi_read(p61_dev->spi, (void *)&rx_buffer[0], count);
++		if (0 > ret) {
++			P61_ERR_MSG(KERN_ALERT "spi_read failed [SOF] \n");
++			goto fail;
++		}
++	} else {
++#ifdef P61_IRQ_ENABLE
++		P61_DBG_MSG(" %s Interrrupt Mode Enabled \n", __FUNCTION__);
++		if (!gpio_get_value(p61_dev->irq_gpio)) {
++			if (filp->f_flags & O_NONBLOCK) {
++				ret = -EAGAIN;
++				goto fail;
++			}
++			while (1) {
++				P61_DBG_MSG(" %s waiting for interrupt \n",
++					    __FUNCTION__);
++				p61_dev->irq_enabled = true;
++				enable_irq(p61_dev->spi->irq);
++				ret = wait_event_interruptible(p61_dev->read_wq, !p61_dev->irq_enabled);
++				p61_disable_irq(p61_dev);
++				if (ret) {
++					P61_ERR_MSG("wait_event_interruptible() : Failed\n");
++					goto fail;
++				}
++
++				if (gpio_get_value(p61_dev->irq_gpio))
++					break;
++
++				P61_ERR_MSG("%s: spurious interrupt detected\n", __func__);
++			}
++		}
++#else
++//		P61_DBG_MSG(" %s P61_IRQ_ENABLE not Enabled \n", __FUNCTION__);
++#endif
++		ret = spi_read(p61_dev->spi, (void *)&rx_buffer[0], count);
++		if (0 > ret) {
++			P61_DBG_MSG(KERN_INFO "SPI_READ returned 0x%x", ret);
++			ret = -EIO;
++			goto fail;
++		}
++	}
++
++	if (p61_through_put_t.enable_through_put_measure)
++		p61_start_throughput_measurement(READ_THROUGH_PUT);
++
++	if (p61_through_put_t.enable_through_put_measure)
++		p61_stop_throughput_measurement(READ_THROUGH_PUT, count);
++//	P61_DBG_MSG("total_count = %zu, ret=%d", count, ret);
++
++	if (copy_to_user(buf, &rx_buffer[0], count)) {
++		P61_ERR_MSG("%s : failed to copy to user space\n", __func__);
++		ret = -EFAULT;
++		goto fail;
++	}
++//	P61_DBG_MSG("p61_dev_read ret %d Exit\n", ret);
++//	P61_DBG_MSG("p61_dev_read ret %d Exit\n", rx_buffer[0]);
++
++	mutex_unlock(&p61_dev->read_mutex);
++
++	return ret;
++
++fail:
++	P61_ERR_MSG("Error p61_dev_read ret %d Exit\n", ret);
++	mutex_unlock(&p61_dev->read_mutex);
++	return ret;
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief It will configure the GPIOs required for soft reset, read interrupt & regulated power supply to P61.
++ *
++ * \param[in]       struct p61_spi_platform_data *
++ * \param[in]       struct p61_dev *
++ * \param[in]       struct spi_device *
++ *
++ * \retval 0 if ok.
++ *
++*/
++
++static int p61_hw_setup(struct p61_spi_platform_data *platform_data,
++			struct p61_dev *p61_dev, struct spi_device *spi)
++{
++	int ret = -1;
++
++	P61_DBG_MSG("Entry : %s\n", __FUNCTION__);
++#ifdef P61_IRQ_ENABLE
++	ret = gpio_request(platform_data->irq_gpio, "p61 irq");
++	if (ret < 0) {
++		P61_ERR_MSG("gpio request failed gpio = 0x%x\n", platform_data->irq_gpio);
++		goto fail;
++	}
++
++	ret = gpio_direction_input(platform_data->irq_gpio);
++	if (ret < 0) {
++		P61_ERR_MSG("gpio request failed gpio = 0x%x\n", platform_data->irq_gpio);
++		goto fail_irq;
++	}
++#endif
++
++#ifdef P61_HARD_RESET
++	/* RC : platform specific settings need to be declare */
++#if !DRAGON_P61
++	p61_regulator = regulator_get(&spi->dev, "vaux3");
++#else
++	p61_regulator = regulator_get(&spi->dev, "8941_l18");
++#endif
++	if (IS_ERR(p61_regulator)) {
++		ret = PTR_ERR(p61_regulator);
++#if !DRAGON_P61
++		P61_ERR_MSG(" Error to get vaux3 (error code) = %d\n", ret);
++#else
++		P61_ERR_MSG(" Error to get 8941_l18 (error code) = %d\n", ret);
++#endif
++		return -ENODEV;
++	} else {
++		P61_DBG_MSG("successfully got regulator\n");
++	}
++
++	ret = regulator_set_voltage(p61_regulator, 1800000, 1800000);
++	if (ret != 0) {
++		P61_ERR_MSG("Error setting the regulator voltage %d\n", ret);
++		regulator_put(p61_regulator);
++		return ret;
++	} else {
++		regulator_enable(p61_regulator);
++		P61_DBG_MSG("successfully set regulator voltage\n");
++
++	}
++	ret = gpio_request(platform_data->rst_gpio, "p61 reset");
++	if (ret < 0) {
++		P61_ERR_MSG("gpio reset request failed = 0x%x\n", platform_data->rst_gpio);
++		goto fail_gpio;
++	}
++
++	/*soft reset gpio is set to default high */
++	ret = gpio_direction_output(platform_data->rst_gpio, 1);
++	if (ret < 0) {
++		P61_ERR_MSG("gpio rst request failed gpio = 0x%x\n", platform_data->rst_gpio);
++		goto fail_gpio;
++	}
++#endif
++	ret = 0;
++	P61_DBG_MSG("Exit : %s\n", __FUNCTION__);
++	return ret;
++
++#ifdef P61_HARD_RESET
++fail_gpio:
++	gpio_free(platform_data->rst_gpio);
++#endif
++
++#ifdef P61_IRQ_ENABLE
++fail_irq:
++	gpio_free(platform_data->irq_gpio);
++fail:
++	P61_ERR_MSG("p61_hw_setup failed\n");
++#endif
++
++#if defined(P61_HARD_RESET) || defined(P61_IRQ_ENABLE)
++	return ret;
++#endif
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief Set the P61 device specific context for future use.
++ *
++ * \param[in]       struct spi_device *
++ * \param[in]       void *
++ *
++ * \retval void
++ *
++*/
++
++static inline void p61_set_data(struct spi_device *spi, void *data)
++{
++	dev_set_drvdata(&spi->dev, data);
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief Get the P61 device specific context.
++ *
++ * \param[in]       const struct spi_device *
++ *
++ * \retval Device Parameters
++ *
++*/
++
++static inline void *p61_get_data(const struct spi_device *spi)
++{
++	return dev_get_drvdata(&spi->dev);
++}
++
++/* possible fops on the p61 device */
++static const struct file_operations p61_dev_fops = {
++	.owner = THIS_MODULE,
++	.read = p61_dev_read,
++	.write = p61_dev_write,
++	.open = p61_dev_open,
++	.release = ese_dev_release,
++	.unlocked_ioctl = p61_dev_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl = p61_dev_compat_ioctl,
++#endif
++};
++
++#if DRAGON_P61
++static int p61_parse_dt(struct device *dev, struct p61_spi_platform_data *data)
++{
++	struct device_node *np = dev->of_node;
++	int errorno = 0;
++
++	data->irq_gpio = of_get_named_gpio(np, "nxp,p61-irq", 0);
++	if ((!gpio_is_valid(data->irq_gpio)))
++		return -EINVAL;
++
++	data->rst_gpio = of_get_named_gpio(np, "nxp,p61-rst", 0);
++	if ((!gpio_is_valid(data->rst_gpio)))
++		return -EINVAL;
++
++	pr_info("%s: %d, %d %d\n", __func__, data->irq_gpio, data->rst_gpio, errorno);
++
++	return errorno;
++}
++#endif
++
++/**
++ * \ingroup spi_driver
++ * \brief To probe for P61 SPI interface. If found initialize the SPI clock, bit rate & SPI mode.
++          It will create the dev entry (P61) for user space.
++ *
++ * \param[in]       struct spi_device *
++ *
++ * \retval 0 if ok.
++ *
++*/
++
++static int p61_probe(struct spi_device *spi)
++{
++	int ret = -1;
++	struct p61_spi_platform_data *platform_data = NULL;
++	struct p61_spi_platform_data platform_data1;
++	struct p61_dev *p61_dev = NULL;
++	unsigned int max_speed_hz;
++	struct device_node *np = spi->dev.of_node;
++#ifdef P61_IRQ_ENABLE
++	unsigned int irq_flags;
++#endif
++
++	P61_DBG_MSG("%s chip select : %d , bus number = %d \n", __func__,
++		    spi->chip_select, spi->master->bus_num);
++	memset(&platform_data1, 0x00, sizeof(struct p61_spi_platform_data));
++#if !DRAGON_P61
++	platform_data = spi->dev.platform_data;
++	if (platform_data == NULL) {
++		/* RC : rename the platformdata1 name */
++		/* TBD: This is only for Panda as we are passing NULL for platform data */
++		P61_ERR_MSG("%s : p61 probe fail\n", __func__);
++		platform_data1.irq_gpio = P61_IRQ;
++		platform_data1.rst_gpio = P61_RST;
++		platform_data = &platform_data1;
++		P61_ERR_MSG("%s : p61 probe fail1\n", __func__);
++		//return  -ENODEV;
++	}
++#else
++	ret = p61_parse_dt(&spi->dev, &platform_data1);
++	if (ret) {
++		pr_err("%s - Failed to parse DT\n", __func__);
++		goto err_exit;
++	}
++	platform_data = &platform_data1;
++#endif
++/*
++	mt_set_gpio_mode((GPIO21|0x80000000), GPIO_MODE_01);
++	mt_set_gpio_mode((GPIO22|0x80000000), GPIO_MODE_01);
++	mt_set_gpio_mode((GPIO23|0x80000000), GPIO_MODE_01);
++	mt_set_gpio_mode((GPIO24|0x80000000), GPIO_MODE_01);
++*/
++
++	p61_dev = kzalloc(sizeof(*p61_dev), GFP_KERNEL);
++	if (p61_dev == NULL) {
++		P61_ERR_MSG("failed to allocate memory for module data\n");
++		ret = -ENOMEM;
++		goto err_exit;
++	}
++	ret = p61_hw_setup(platform_data, p61_dev, spi);
++	if (ret < 0) {
++		P61_ERR_MSG("Failed to p61_enable_P61_IRQ_ENABLE\n");
++		goto err_exit0;
++	}
++
++	spi->bits_per_word = 8;
++	spi->mode = SPI_MODE_0;
++	ret = of_property_read_u32(np, "spi-max-frequency", &max_speed_hz);
++	if (ret < 0) {
++		pr_err("%s: There's no spi-max-frequency property\n", __func__);
++		goto err_exit0;
++	}
++	spi->max_speed_hz = max_speed_hz;
++	//spi->chip_select = SPI_NO_CS;
++	ret = spi_setup(spi);
++	if (ret < 0) {
++		P61_ERR_MSG("failed to do spi_setup()\n");
++		goto err_exit0;
++	}
++
++	p61_dev->spi = spi;
++	p61_dev->p61_device.minor = MISC_DYNAMIC_MINOR;
++	p61_dev->p61_device.name = "p73";
++	p61_dev->p61_device.fops = &p61_dev_fops;
++	p61_dev->p61_device.parent = &spi->dev;
++	p61_dev->irq_gpio = platform_data->irq_gpio;
++	p61_dev->rst_gpio = platform_data->rst_gpio;
++
++	dev_set_drvdata(&spi->dev, p61_dev);
++
++	/* init mutex and queues */
++	init_waitqueue_head(&p61_dev->read_wq);
++	mutex_init(&p61_dev->read_mutex);
++	mutex_init(&p61_dev->write_mutex);
++
++#ifdef P61_IRQ_ENABLE
++	spin_lock_init(&p61_dev->irq_enabled_lock);
++#endif
++	ret = of_property_read_string(np, "nxp,nfcc", &p61_dev->nfcc_name);
++	if (ret < 0) {
++		P61_DBG_MSG("%s: nxp,nfcc invalid or missing in device tree (%d)\n", __func__,
++			    ret);
++		goto err_exit0;
++	}
++	P61_DBG_MSG("%s: device tree set '%s' as eSE power controller\n", __func__,
++		    p61_dev->nfcc_name);
++
++	ret = misc_register(&p61_dev->p61_device);
++	if (ret < 0) {
++		P61_ERR_MSG("misc_register failed! %d\n", ret);
++		goto err_exit0;
++	}
++#ifdef P61_IRQ_ENABLE
++	p61_dev->spi->irq = gpio_to_irq(platform_data->irq_gpio);
++
++	if (p61_dev->spi->irq < 0) {
++		P61_ERR_MSG("gpio_to_irq request failed gpio = 0x%x\n",
++			    platform_data->irq_gpio);
++		goto err_exit1;
++	}
++	/* request irq.  the irq is set whenever the chip has data available
++	 * for reading.  it is cleared when all data has been read.
++	 */
++	p61_dev->irq_enabled = true;
++	p61_through_put_t.enable_through_put_measure = false;
++	irq_flags = IRQF_TRIGGER_RISING | IRQF_ONESHOT;
++
++	ret = request_irq(p61_dev->spi->irq, p61_dev_irq_handler, irq_flags,
++			  p61_dev->p61_device.name, p61_dev);
++	if (ret) {
++		P61_ERR_MSG("request_irq failed\n");
++		goto err_exit1;
++	}
++	p61_disable_irq(p61_dev);
++
++#endif
++
++	p61_dev->enable_poll_mode = 0;	/* Default IRQ read mode */
++	P61_DBG_MSG("Exit : %s\n", __FUNCTION__);
++	return ret;
++#ifdef P61_IRQ_ENABLE
++err_exit1:
++	misc_deregister(&p61_dev->p61_device);
++#endif
++err_exit0:
++	mutex_destroy(&p61_dev->read_mutex);
++	mutex_destroy(&p61_dev->write_mutex);
++	if (p61_dev != NULL)
++		kfree(p61_dev);
++err_exit:
++	P61_DBG_MSG("ERROR: Exit : %s ret %d\n", __FUNCTION__, ret);
++	return ret;
++}
++
++/**
++ * \ingroup spi_driver
++ * \brief Will get called when the device is removed to release the resources.
++ *
++ * \param[in]       struct spi_device
++ *
++ * \retval 0 if ok.
++ *
++*/
++
++static int p61_remove(struct spi_device *spi)
++{
++	struct p61_dev *p61_dev = p61_get_data(spi);
++	P61_DBG_MSG("Entry : %s\n", __FUNCTION__);
++
++#ifdef P61_HARD_RESET
++	if (p61_regulator != NULL) {
++		regulator_disable(p61_regulator);
++		regulator_put(p61_regulator);
++	} else {
++		P61_ERR_MSG("ERROR %s p61_regulator not enabled \n", __func__);
++	}
++#endif
++        if (p61_dev != NULL) {
++          gpio_free(p61_dev->rst_gpio);
++
++#ifdef P61_IRQ_ENABLE
++          free_irq(p61_dev->spi->irq, p61_dev);
++          gpio_free(p61_dev->irq_gpio);
++#endif
++
++          mutex_destroy(&p61_dev->read_mutex);
++          misc_deregister(&p61_dev->p61_device);
++          kfree(p61_dev);
++        }
++
++        P61_DBG_MSG("Exit : %s\n", __FUNCTION__);
++        return 0;
++}
++
++#if DRAGON_P61
++static struct of_device_id p61_dt_match[] = {
++	{
++		.compatible = "nxp,p61",
++	},
++	{}
++};
++#endif
++static struct spi_driver p61_driver = {
++	.driver = {
++		.name = "p61",
++		.bus = &spi_bus_type,
++		.owner = THIS_MODULE,
++#if DRAGON_P61
++		.of_match_table = p61_dt_match,
++#endif
++	},
++	.probe = p61_probe,
++	.remove = (p61_remove),
++};
++
++/**
++ * \ingroup spi_driver
++ * \brief Module init interface
++ *
++ * \param[in]       void
++ *
++ * \retval handle
++ *
++*/
++
++static int __init p61_dev_init(void)
++{
++	debug_level = P61_DEBUG_OFF;
++	P61_DBG_MSG("Entry : %s\n", __FUNCTION__);
++
++	return spi_register_driver(&p61_driver);
++}
++
++module_init(p61_dev_init);
++
++/**
++ * \ingroup spi_driver
++ * \brief Module exit interface
++ *
++ * \param[in]       void
++ *
++ * \retval void
++ *
++*/
++
++static void __exit p61_dev_exit(void)
++{
++	P61_DBG_MSG("Entry : %s\n", __FUNCTION__);
++
++	spi_unregister_driver(&p61_driver);
++}
++
++module_exit(p61_dev_exit);
++MODULE_ALIAS("spi:p61");
++MODULE_AUTHOR("BHUPENDRA PAWAR");
++MODULE_DESCRIPTION("NXP P61 SPI driver");
++MODULE_LICENSE("GPL");
++
++/** @} */
+diff --git a/drivers/nfc/nxp-p61/p73.h b/drivers/nfc/nxp-p61/p73.h
+new file mode 100755
+index 000000000..9d5558bc4
+--- /dev/null
++++ b/drivers/nfc/nxp-p61/p73.h
+@@ -0,0 +1,58 @@
++/******************************************************************************
++ *
++ *  Copyright (C) 2012-2020 NXP Semiconductors
++ *   *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ *
++ ******************************************************************************/
++
++#define P61_MAGIC 0xEA
++#define P61_SET_PWR _IOW(P61_MAGIC, 0x01, long)
++#define P61_SET_DBG _IOW(P61_MAGIC, 0x02, long)
++#define P61_SET_POLL _IOW(P61_MAGIC, 0x03, long)
++/*
++ * SPI Request NFCC to enable p61 power, only in param
++ * Only for SPI
++ * level 1 = Enable power
++ * level 0 = Disable power
++ */
++#define P61_SET_SPM_PWR    _IOW(P61_MAGIC, 0x04, long)
++
++/* SPI or DWP can call this ioctl to get the current
++ * power state of P61
++ *
++*/
++#define P61_GET_SPM_STATUS    _IOR(P61_MAGIC, 0x05, long)
++
++#define P61_SET_THROUGHPUT    _IOW(P61_MAGIC, 0x06, long)
++#define P61_GET_ESE_ACCESS    _IOW(P61_MAGIC, 0x07, long)
++
++#define P61_SET_POWER_SCHEME  _IOW(P61_MAGIC, 0x08, long)
++
++#define P61_SET_DWNLD_STATUS    _IOW(P61_MAGIC, 0x09, long)
++
++#define P61_INHIBIT_PWR_CNTRL  _IOW(P61_MAGIC, 0x0A, long)
++
++/* SPI can call this IOCTL to perform the eSE COLD_RESET
++ * via NFC driver.
++ */
++#define ESE_PERFORM_COLD_RESET  _IOW(P61_MAGIC, 0x0C, long)
++
++#define PERFORM_RESET_PROTECTION  _IOW(P61_MAGIC, 0x0D, long)
++
++struct p61_spi_platform_data {
++	unsigned int irq_gpio;
++	unsigned int rst_gpio;
++};
+diff --git a/drivers/power/supply/mtk_basic_charger.c b/drivers/power/supply/mtk_basic_charger.c
+index 436049d06..2f0e6cde2 100644
+--- a/drivers/power/supply/mtk_basic_charger.c
++++ b/drivers/power/supply/mtk_basic_charger.c
+@@ -129,6 +129,7 @@ static bool select_charging_current_limit(struct mtk_charger *info,
+ 	struct charger_data *pdata, *pdata2, *pdata_dvchg, *pdata_dvchg2;
+ 	bool is_basic = false;
+ 	u32 ichg1_min = 0, aicr1_min = 0;
++	bool wireless = false;
+ 	int ret;
+ 
+ 	select_cv(info);
+@@ -196,11 +197,12 @@ static bool select_charging_current_limit(struct mtk_charger *info,
+ 		}
+ 	} else if (info->chr_type == POWER_SUPPLY_TYPE_USB &&
+ 	    info->usb_type == POWER_SUPPLY_USB_TYPE_DCP) {
+-		/* NONSTANDARD_CHARGER */
+-		pdata->input_current_limit =
+-			info->data.usb_charger_current;
+-		pdata->charging_current_limit =
+-			info->data.usb_charger_current;
++		/* NONSTANDARD_CHARGER, also what the Qi receiver looks like; Mudita allows it 1.5 A */
++		wireless = info->wireless_gpio && gpiod_get_value(info->wireless_gpio) > 0;
++		pdata->input_current_limit = wireless ?
++			1500000 : info->data.usb_charger_current;
++		pdata->charging_current_limit = wireless ?
++			1500000 : info->data.usb_charger_current;
+ 		is_basic = true;
+ 	} else {
+ 		/*chr_type && usb_type cannot match above, set 500mA*/
+@@ -236,8 +238,8 @@ static bool select_charging_current_limit(struct mtk_charger *info,
+ 				pdata->charging_current_limit = 2000000;
+ 			} else {
+ 				chr_err("type-C: inquire rp error\n");
+-				pdata->input_current_limit = 500000;
+-				pdata->charging_current_limit = 500000;
++				pdata->input_current_limit = wireless ? 1500000 : 500000;
++				pdata->charging_current_limit = wireless ? 1500000 : 500000;
+ 			}
+ 
+ 			chr_err("type-C:%d current:%d\n",
+diff --git a/drivers/power/supply/mtk_battery.c b/drivers/power/supply/mtk_battery.c
+index ccfafa3f8..fbfced0d6 100644
+--- a/drivers/power/supply/mtk_battery.c
++++ b/drivers/power/supply/mtk_battery.c
+@@ -39,6 +39,14 @@ struct tag_bootmode {
+ 	u32 boottype;
+ };
+ 
++int __attribute__ ((weak)) battery_monitor_get_cycle_count(void)
++{
++	return -1;
++}
++
++/* Kompakt: the cell as this phone charges it, to 4.34 V of its 4.45 V (Mudita's gauge table). */
++#define KOMPAKT_CAPACITY_MAH 3037
++
+ int __attribute__ ((weak))
+ 	mtk_battery_daemon_init(struct platform_device *pdev)
+ {
+@@ -254,9 +262,9 @@ int check_cap_level(int uisoc)
+ 		return POWER_SUPPLY_CAPACITY_LEVEL_HIGH;
+ 	else if (uisoc >= 20 && uisoc < 80)
+ 		return POWER_SUPPLY_CAPACITY_LEVEL_NORMAL;
+-	else if (uisoc > 0 && uisoc < 20)
++	else if (uisoc > 1 && uisoc < 20)
+ 		return POWER_SUPPLY_CAPACITY_LEVEL_LOW;
+-	else if (uisoc == 0)
++	else if (uisoc == 1 || uisoc == 0)	/* critical at 1%, as Mudita's 4.19 */
+ 		return POWER_SUPPLY_CAPACITY_LEVEL_CRITICAL;
+ 	else
+ 		return POWER_SUPPLY_CAPACITY_LEVEL_UNKNOWN;
+@@ -323,7 +331,9 @@ static int battery_psy_get_property(struct power_supply *psy,
+ 		val->intval = bs_data->bat_technology;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
+-		val->intval = 1;
++		val->intval = battery_monitor_get_cycle_count();
++		if (val->intval < 0)
++			val->intval = 0;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CAPACITY:
+ 		/* 1 = META_BOOT, 4 = FACTORY_BOOT 5=ADVMETA_BOOT */
+@@ -364,14 +374,11 @@ static int battery_psy_get_property(struct power_supply *psy,
+ 		ret = 0;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
+-		val->intval =
+-			gm->fg_table_cust_data.fg_profile[
+-				gm->battery_id].q_max * 1000;
++		/* Kompakt: q_max is MediaTek's stock 2946, never learned. */
++		val->intval = KOMPAKT_CAPACITY_MAH * 1000;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
+-		val->intval = gm->ui_soc *
+-			gm->fg_table_cust_data.fg_profile[
+-				gm->battery_id].q_max * 1000 / 100;
++		val->intval = gm->ui_soc * KOMPAKT_CAPACITY_MAH * 1000 / 100;
+ 		break;
+ 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+ 		/* 1 = META_BOOT, 4 = FACTORY_BOOT 5=ADVMETA_BOOT */
+@@ -437,12 +444,13 @@ static int battery_psy_get_property(struct power_supply *psy,
+ 			POWER_SUPPLY_CAPACITY_LEVEL_UNKNOWN)
+ 			val->intval = 0;
+ 		else {
+-			int q_max_mah = 0;
++			int q_max_mah = KOMPAKT_CAPACITY_MAH;
+ 			int q_max_uah = 0;
+ 
+-			q_max_mah =
+-				gm->fg_table_cust_data.fg_profile[
+-				gm->battery_id].q_max / 10;
++			if (q_max_mah <= 0)
++				q_max_mah =
++					gm->fg_table_cust_data.fg_profile[
++					gm->battery_id].q_max;
+ 
+ 			q_max_uah = q_max_mah * 1000;
+ 			if (q_max_uah <= 100000) {
+diff --git a/drivers/power/supply/mtk_charger.c b/drivers/power/supply/mtk_charger.c
+index dc95865d5..5d9eacd46 100644
+--- a/drivers/power/supply/mtk_charger.c
++++ b/drivers/power/supply/mtk_charger.c
+@@ -2561,6 +2561,7 @@ static void kpoc_power_off_check(struct mtk_charger *info)
+ 		vbus = get_vbus(info);
+ 		if (vbus >= 0 && vbus < 2500 && !mtk_is_charger_on(info) && !info->pd_reset) {
+ 			chr_err("Unplug Charger/USB in KPOC mode, vbus=%d, shutdown\n", vbus);
++			msleep(3000);	/* as Mudita's 4.19 */
+ 			while (1) {
+ 				if (counter >= 20000) {
+ 					chr_err("%s, wait too long\n", __func__);
+@@ -3408,6 +3409,9 @@ static int mtk_charger_probe(struct platform_device *pdev)
+ 	info->pdev = pdev;
+ 
+ 	mtk_charger_parse_dt(info, &pdev->dev);
++	info->wireless_gpio = devm_gpiod_get_optional(&pdev->dev, "wireless", GPIOD_IN);
++	if (IS_ERR(info->wireless_gpio))
++		info->wireless_gpio = NULL;
+ 
+ 	mutex_init(&info->cable_out_lock);
+ 	mutex_init(&info->charger_lock);
+diff --git a/drivers/power/supply/mtk_charger.h b/drivers/power/supply/mtk_charger.h
+index 13eab03c3..32112d586 100644
+--- a/drivers/power/supply/mtk_charger.h
++++ b/drivers/power/supply/mtk_charger.h
+@@ -11,6 +11,7 @@
+ #include "adapter_class.h"
+ #include "mtk_charger_algorithm_class.h"
+ #include <linux/power_supply.h>
++#include <linux/gpio/consumer.h>
+ #include "mtk_smartcharging.h"
+ 
+ #define CHARGING_INTERVAL 10
+@@ -352,6 +353,7 @@ struct mtk_charger {
+ 
+ 	/* water detection */
+ 	bool water_detected;
++	struct gpio_desc *wireless_gpio;	/* active while a Qi pad supplies VBUS */
+ 	bool record_water_detected;
+ 
+ 	bool enable_dynamic_mivr;
+diff --git a/drivers/usb/gadget/function/u_serial.c b/drivers/usb/gadget/function/u_serial.c
+index ad2f7b926..2a7949c9a 100644
+--- a/drivers/usb/gadget/function/u_serial.c
++++ b/drivers/usb/gadget/function/u_serial.c
+@@ -565,10 +565,15 @@ static int gs_start_io(struct gs_port *port)
+ 	started = gs_start_rx(port);
+ 
+ 	if (started) {
++		struct tty_struct *tty;
++
+ 		gs_start_tx(port);
+ 		/* Unblock any pending writes into our circular buffer, in case
+-		 * we didn't in gs_start_tx() */
+-		tty_wakeup(port->port.tty);
++		 * we didn't in gs_start_tx(). gs_start_rx() drops port_lock, so
++		 * the tty may have been closed meanwhile. */
++		tty = port->port.tty;
++		if (tty)
++			tty_wakeup(tty);
+ 	} else {
+ 		/* Free reqs only if we are still connected */
+ 		if (port->port_usb) {
