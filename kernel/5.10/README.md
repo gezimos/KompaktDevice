@@ -164,7 +164,7 @@ Checked after: vcore and DRAM follow requests both ways, the GPU runs 660 MHz at
 8 ms instead of 50, and unplugged deep sleep passed 10 of 10.
 
 Modules loaded by hand for the e-ink test, in order: `meink_hal`, `meink`, `kompakt_eink driver=open`,
-`meink_loader`, `spi-mt65xx`. The open driver counts unfinished boots in `/metadata/kompakt_eink_boot`
+`meink_loader`; the SPI controller is up from first stage. The open driver counts unfinished boots in `/metadata/kompakt_eink_boot`
 and falls back after two; reset it after testing.
 
 ## Open

@@ -108,7 +108,7 @@ swap() {
     sleep 25; wait_ && adb_ shell 'uname -r; cat /proc/uptime'
 }
 
-EINK_ORDER="meink_hal meink kompakt_eink meink_loader spi-mt65xx"   # meink before the open driver, the SPI controller last
+EINK_ORDER="meink_hal meink kompakt_eink meink_loader"   # meink before the open driver
 CONN_SET="connfem wmt_drv wmt_chrdev_wifi bt_drv_connac1x gps_drv"
 POWER_SET="mt6370 mt6370-adc mt6370-regulator mt6370-charger leds-mt6370-flash leds-mt6370-rgb mt635x-auxadc rtc-mt6397 mt6357_battery mtk_pd_adapter mtk_charger_framework"
 CAM_SET="clk-mt6761-mipi0a clk-mt6761-vcodec clk-mt6761-cam mtk-smi mtk_iommu mtk-icc-core mmprofile mtk-smi-dbg mtk-cmdq-drv-ext cmdq-platform-mt6761 cmdq_helper_inf mdp_drv_mt6761 camera_mem camera_isp_3_m imgsensor_isp3_m camera_eeprom_isp3_m mainaf vcodec_kernel_common_driver vcodec_kernel_driver-v1 jpeg_enc"
