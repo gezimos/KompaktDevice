@@ -122,7 +122,7 @@ group_sets() {
     case $1 in
         mem) echo lzo-rle,zram ;; gpu) echo "${GPU_SET// /,}" ;; light) echo pwm-mtk-disp,leds-mtk-pwm,mt6370-backlight ;;
         eink) echo "$EINK_ORDER" ;; cam) echo "${CAM_SET// /,}" ;; keys) echo mtk-kpd,mtk-pmic-keys ;;
-        audio) echo "${AUDIO_SET// /,}" ;; power) echo "${POWER_SET// /,},mt6761_dcm" ;; conn) echo "${CONN_SET// /,}" ;; wlan) echo wlan_drv_gen4m ;;
+        audio) echo "${AUDIO_SET// /,}" ;; power) echo "${POWER_SET// /,},mt6761_dcm,mcdi" ;; conn) echo "${CONN_SET// /,}" ;; wlan) echo wlan_drv_gen4m ;;
         modem) echo ccci_md_clk ccci_ccif ccci_cldma ;; sensor) echo "${SENSOR_SET// /,}" ;;
     esac
 }

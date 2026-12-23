@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 19:48:32 -0800
+Subject: [PATCH] cpuidle: psci: no s2idle in the states that need the SPM
+
+---
+ drivers/cpuidle/cpuidle-psci.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/cpuidle/cpuidle-psci.c b/drivers/cpuidle/cpuidle-psci.c
+index 95ec4a688..509af7a04 100644
+--- a/drivers/cpuidle/cpuidle-psci.c
++++ b/drivers/cpuidle/cpuidle-psci.c
+@@ -288,7 +288,7 @@ static int psci_idle_init_cpu(struct device *dev, int cpu)
+ 	struct cpuidle_driver *drv;
+ 	struct device_node *cpu_node;
+ 	const char *enable_method;
+-	int ret = 0;
++	int ret = 0, i;
+ 
+ 	cpu_node = of_cpu_device_node_get(cpu);
+ 	if (!cpu_node)
+@@ -345,6 +345,10 @@ static int psci_idle_init_cpu(struct device *dev, int cpu)
+ 		return ret;
+ 	}
+ 
++	/* s2idle takes the deepest state, but past standby (1) MediaTek's need the SPM set up first */
++	for (i = 2; i < drv->state_count; i++)
++		drv->states[i].enter_s2idle = NULL;
++
+ 	ret = cpuidle_register(drv, NULL);
+ 	if (ret)
+ 		goto deinit;

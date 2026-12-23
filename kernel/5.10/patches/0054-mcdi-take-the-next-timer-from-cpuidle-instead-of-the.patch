@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 19:48:31 -0800
+Subject: [PATCH] mcdi: take the next timer from cpuidle instead of the stopped
+ tick
+
+---
+ drivers/misc/mediatek/mcdi/common_v2/mtk_mcdi_state.c   | 2 +-
+ drivers/misc/mediatek/mcdi/include/mcdi_v1/mtk_mcdi.h   | 3 ++-
+ drivers/misc/mediatek/mcdi/include/mtk_mcdi_governor.h  | 3 ++-
+ drivers/misc/mediatek/mcdi/mcdi_v1/mtk_mcdi_main.c      | 5 +++--
+ drivers/misc/mediatek/mcdi/mt6768/mtk_mcdi_state.c      | 2 +-
+ drivers/misc/mediatek/mcdi/mtk_mcdi_governor.c          | 7 ++++---
+ drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c    | 2 +-
+ drivers/misc/mediatek/mcdi/platform_v0/mtk_mcdi_state.c | 2 +-
+ 8 files changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/misc/mediatek/mcdi/common_v2/mtk_mcdi_state.c b/drivers/misc/mediatek/mcdi/common_v2/mtk_mcdi_state.c
+index 588754c2f..425371e82 100644
+--- a/drivers/misc/mediatek/mcdi/common_v2/mtk_mcdi_state.c
++++ b/drivers/misc/mediatek/mcdi/common_v2/mtk_mcdi_state.c
+@@ -232,7 +232,7 @@ static int mtk_rgidle_enter(struct cpuidle_device *dev,
+ static int mtk_mcidle_enter(struct cpuidle_device *dev,
+ 			      struct cpuidle_driver *drv, int index)
+ {
+-	mcdi_enter(dev->cpu);
++	mcdi_enter(dev);
+ 	return index;
+ }
+ 
+diff --git a/drivers/misc/mediatek/mcdi/include/mcdi_v1/mtk_mcdi.h b/drivers/misc/mediatek/mcdi/include/mcdi_v1/mtk_mcdi.h
+index e3a6ec97d..cda7af59c 100644
+--- a/drivers/misc/mediatek/mcdi/include/mcdi_v1/mtk_mcdi.h
++++ b/drivers/misc/mediatek/mcdi/include/mcdi_v1/mtk_mcdi.h
+@@ -39,7 +39,8 @@ unsigned int get_menu_next_timer_us(void);
+ 
+ /* main */
+ int wfi_enter(int cpu);
+-int mcdi_enter(int cpu);
++struct cpuidle_device;
++int mcdi_enter(struct cpuidle_device *dev);
+ bool _mcdi_task_pause(bool paused);
+ void mcdi_avail_cpu_mask(unsigned int cpu_mask);
+ void _mcdi_cpu_iso_mask(unsigned int iso_mask);
+diff --git a/drivers/misc/mediatek/mcdi/include/mtk_mcdi_governor.h b/drivers/misc/mediatek/mcdi/include/mtk_mcdi_governor.h
+index d085f3a49..da3c321fc 100644
+--- a/drivers/misc/mediatek/mcdi/include/mtk_mcdi_governor.h
++++ b/drivers/misc/mediatek/mcdi/include/mtk_mcdi_governor.h
+@@ -39,7 +39,8 @@ struct mcdi_cluster_dev {
+ 	struct hrtimer timer;
+ };
+ 
+-int mcdi_governor_select(int cpu, int cluster_idx);
++struct cpuidle_device;
++int mcdi_governor_select(struct cpuidle_device *dev, int cluster_idx);
+ void mcdi_governor_reflect(int cpu, int state);
+ void mcdi_avail_cpu_cluster_update(void);
+ void mcdi_governor_init(void);
+diff --git a/drivers/misc/mediatek/mcdi/mcdi_v1/mtk_mcdi_main.c b/drivers/misc/mediatek/mcdi/mcdi_v1/mtk_mcdi_main.c
+index 576ad296b..16023e9e5 100644
+--- a/drivers/misc/mediatek/mcdi/mcdi_v1/mtk_mcdi_main.c
++++ b/drivers/misc/mediatek/mcdi/mcdi_v1/mtk_mcdi_main.c
+@@ -617,8 +617,9 @@ int wfi_enter(int cpu)
+ 	return 0;
+ }
+ 
+-int mcdi_enter(int cpu)
++int mcdi_enter(struct cpuidle_device *dev)
+ {
++	int cpu = dev->cpu;
+ 	int cluster_idx = cluster_idx_get(cpu);
+ 	int state = -1;
+ 	struct cpuidle_state *mcdi_sta;
+@@ -636,7 +637,7 @@ int mcdi_enter(int cpu)
+ 	idle_refcnt_inc();
+ 
+ 	if (likely(mcdi_fw_is_ready())) {
+-		state = mcdi_governor_select(cpu, cluster_idx);
++		state = mcdi_governor_select(dev, cluster_idx);
+ 	} else {
+ 		state = MCDI_STATE_WFI;
+ 		pr_info("%s,mcdi fw is not ready wfi\n", __func__);
+diff --git a/drivers/misc/mediatek/mcdi/mt6768/mtk_mcdi_state.c b/drivers/misc/mediatek/mcdi/mt6768/mtk_mcdi_state.c
+index e3347c53d..8de2aa8b7 100644
+--- a/drivers/misc/mediatek/mcdi/mt6768/mtk_mcdi_state.c
++++ b/drivers/misc/mediatek/mcdi/mt6768/mtk_mcdi_state.c
+@@ -258,7 +258,7 @@ static int mtk_rgidle_enter(struct cpuidle_device *dev,
+ static int mtk_mcidle_enter(struct cpuidle_device *dev,
+ 			      struct cpuidle_driver *drv, int index)
+ {
+-	mcdi_enter(dev->cpu);
++	mcdi_enter(dev);
+ 	return index;
+ }
+ 
+diff --git a/drivers/misc/mediatek/mcdi/mtk_mcdi_governor.c b/drivers/misc/mediatek/mcdi/mtk_mcdi_governor.c
+index 3bd40cd86..a0a290ca7 100644
+--- a/drivers/misc/mediatek/mcdi/mtk_mcdi_governor.c
++++ b/drivers/misc/mediatek/mcdi/mtk_mcdi_governor.c
+@@ -500,8 +500,9 @@ bool is_mcdi_working(void)
+ }
+ 
+ /* Select deepidle/SODI/cluster OFF/CPU OFF/WFI */
+-int mcdi_governor_select(int cpu, int cluster_idx)
++int mcdi_governor_select(struct cpuidle_device *dev, int cluster_idx)
+ {
++	int cpu = dev->cpu;
+ 	unsigned long flags;
+ 	int select_state = MCDI_STATE_WFI;
+ 	bool last_core_in_mcusys = false;
+@@ -510,7 +511,6 @@ int mcdi_governor_select(int cpu, int cluster_idx)
+ 	struct cpuidle_driver *tbl = mcdi_state_tbl_get(cpu);
+ 	s64 latency_req = cpuidle_governor_latency_req(cpu);
+ 	struct timespec64 uptime;
+-	ktime_t delta_next;
+ 	unsigned long val;
+ 
+ 	rcu_idle_exit();
+@@ -556,7 +556,8 @@ int mcdi_governor_select(int cpu, int cluster_idx)
+ 	mcdi_sta->valid         = true;
+ 	mcdi_sta->enter_time_us = idle_get_current_time_us();
+ 
+-	mcdi_sta->next_timer_us = ktime_to_us(tick_nohz_get_sleep_length(&delta_next));
++	/* The tick is already stopped here, tick_nohz_get_sleep_length() would restart its bookkeeping */
++	mcdi_sta->next_timer_us = clamp_t(s64, ktime_us_delta(dev->next_hrtimer, ktime_get()), 0, UINT_MAX);
+ 
+ 	mcdi_sta->predict_us    = mcdi_sta->next_timer_us;
+ 
+diff --git a/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c b/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c
+index d7be1ec39..e8b0a94a4 100644
+--- a/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c
++++ b/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c
+@@ -153,7 +153,7 @@ static int mtk_rgidle_enter(struct cpuidle_device *dev,
+ static int mtk_mcidle_enter(struct cpuidle_device *dev,
+ 			      struct cpuidle_driver *drv, int index)
+ {
+-	mcdi_enter(dev->cpu);
++	mcdi_enter(dev);
+ 	return index;
+ }
+ 
+diff --git a/drivers/misc/mediatek/mcdi/platform_v0/mtk_mcdi_state.c b/drivers/misc/mediatek/mcdi/platform_v0/mtk_mcdi_state.c
+index 07bbdac75..ecbebd8e9 100644
+--- a/drivers/misc/mediatek/mcdi/platform_v0/mtk_mcdi_state.c
++++ b/drivers/misc/mediatek/mcdi/platform_v0/mtk_mcdi_state.c
+@@ -150,7 +150,7 @@ static int mtk_rgidle_enter(struct cpuidle_device *dev,
+ static int mtk_mcidle_enter(struct cpuidle_device *dev,
+ 				struct cpuidle_driver *drv, int index)
+ {
+-	mcdi_enter(dev->cpu);
++	mcdi_enter(dev);
+ 	return index;
+ }
+ 
