@@ -6,7 +6,7 @@ image is also released here on its own.
 
 ## 1.4 (unreleased)
 
-Boot 289, vendor 356 for Global and 356-usa for USA.
+Boot 304, vendor 369 for Global and 369-usa for USA.
 
 ### Memory
 
