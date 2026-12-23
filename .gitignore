@@ -18,3 +18,6 @@ kernel/mudita/
 
 # parked work, kept locally, not part of a release
 parked/
+
+# local work tree: 5.10 kernel source and build, 4.19 reference, backups, captures
+work/

@@ -29,7 +29,7 @@ From a running system with root (4.19 or 5.10) the swap needs no BROM:
 `adb exec-in su -c "cat > /dev/block/by-name/boot_b; sync" < image`, then read it back and compare.
 Under 5.10 the first read after a write can differ; a second read and `sha256sum` on the phone agree.
 
-`tools/dev.sh` is the fast loop on a phone running the test image (paths assume `~/kompakt-510`): `build`,
+`tools/dev.sh` is the fast loop on a phone running the test image (its work tree is the ignored `work/kernel-510`): `build`,
 `load <modules>`, `reload`, `crash` (the last pstore fault), `swap test|stock` (verified), and `up`, which brings
 a fresh 5.10 boot to a working screen (`fixup.sh`, GPU, front light, e-ink, composer). Modules are loaded by hand
 for now; the vendor's `init.project.rc` loads 4.19 ones. `hwc/build.sh <ndk>` then `hwc/deploy.sh` put the
