@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:28:54 -0800
+Subject: [PATCH] Kompakt: the DVFSRC helper starts MT6761 vcore DVFS and
+ reports the screen state to ATF, as 4.19's dvfsrc-up does
+
+---
+ drivers/misc/mediatek/dvfsrc/dvfsrc-common.h |  1 +
+ drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c | 46 +++++++++++++++++++-
+ drivers/misc/mediatek/dvfsrc/dvfsrc-helper.h |  2 +
+ 3 files changed, 48 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/misc/mediatek/dvfsrc/dvfsrc-common.h b/drivers/misc/mediatek/dvfsrc/dvfsrc-common.h
+index e6dc4a7ec..fff12e3bc 100644
+--- a/drivers/misc/mediatek/dvfsrc/dvfsrc-common.h
++++ b/drivers/misc/mediatek/dvfsrc/dvfsrc-common.h
+@@ -17,6 +17,7 @@
+ 
+ 
+ /* SIP COMMON COMMAND*/
++#define MTK_SIP_VCOREFS_KICK 1
+ #define MTK_SIP_VCOREFS_GET_OPP_TYPE 2
+ #define MTK_SIP_VCOREFS_GET_FW_TYPE 3
+ #define MTK_SIP_VCOREFS_GET_VCORE_UV  4
+diff --git a/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c b/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c
+index eabd66e0f..6582d4503 100644
+--- a/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c
++++ b/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c
+@@ -5,6 +5,7 @@
+ 
+ #include <linux/arm-smccc.h>
+ #include <linux/clk.h>
++#include <linux/fb.h>
+ #include <linux/io.h>
+ #include <linux/module.h>
+ #include <linux/of_device.h>
+@@ -223,6 +224,15 @@ static int mtk_dvfsrc_opp_setting(struct mtk_dvfsrc *dvfsrc)
+ 		return ares.a0;
+ 	}
+ 
++	if (dvfsrc->dvd->vcorefs_kick) {
++		arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL, MTK_SIP_VCOREFS_KICK,
++			0, 0, 0, 0, 0, 0, &ares);
++		if (ares.a0) {
++			dev_info(dvfsrc->dev, "vcore dvfs kick fails\n");
++			return ares.a0;
++		}
++	}
++
+ 	if (dvfsrc->opp_type > dvfsrc->dvd->num_opp_desc)
+ 		return -EINVAL;
+ 
+@@ -240,6 +250,24 @@ static int mtk_dvfsrc_opp_setting(struct mtk_dvfsrc *dvfsrc)
+ 	return 0;
+ }
+ 
++static int dvfsrc_fb_notifier_call(struct notifier_block *nb,
++		unsigned long event, void *data)
++{
++	struct fb_event *evdata = data;
++	struct arm_smccc_res ares;
++	int blank = *(int *)evdata->data;
++
++	if (event == FB_EVENT_BLANK &&
++	    (blank == FB_BLANK_UNBLANK || blank == FB_BLANK_POWERDOWN))
++		arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL, MTK_SIP_VCOREFS_FB_ACTION,
++			blank == FB_BLANK_POWERDOWN, 0, 0, 0, 0, 0, &ares);
++	return 0;
++}
++
++static struct notifier_block dvfsrc_fb_notifier = {
++	.notifier_call = dvfsrc_fb_notifier_call,
++};
++
+ /* OPP END */
+ /* DEBUG */
+ int (*query_debug_info_handle)(u32 id);
+@@ -973,6 +1001,18 @@ static const struct dvfsrc_debug_data mt6768_data = {
+ };
+ /* MT6765 will share driver data of MT6768 due to same IP */
+ 
++static const struct dvfsrc_debug_data mt6761_data = {
++	.version = 0x6768,
++	.config = &mt6768_dvfsrc_config,
++	.opps_desc = dvfsrc_opp_mt6768_desc,
++#if IS_ENABLED(CONFIG_MTK_DVFSRC_MET_MT6761)
++	.qos = &mt6761_qos_config,
++#endif
++	.num_opp_desc = ARRAY_SIZE(dvfsrc_opp_mt6768_desc),
++	.vcorefs_kick = true,
++	.fb_act_enable = true,
++};
++
+ static const struct of_device_id dvfsrc_helper_of_match[] = {
+ 	{
+ 		.compatible = "mediatek,mt6789-dvfsrc",
+@@ -1015,7 +1055,7 @@ static const struct of_device_id dvfsrc_helper_of_match[] = {
+ 		.data = &mt6768_data,
+ 	}, {
+ 		.compatible = "mediatek,mt6761-dvfsrc",
+-		.data = &mt6768_data,
++		.data = &mt6761_data,
+ 	}, {
+ 		/* sentinel */
+ 	},
+@@ -1084,6 +1124,8 @@ static int mtk_dvfsrc_helper_probe(struct platform_device *pdev)
+ 	dvfsrc_debug_notifier_register(dvfsrc);
+ 	dvfsrc_register_sysfs(dev);
+ 	register_dvfsrc_debug_handler(dvfsrc_query_debug_info);
++	if (dvfsrc->dvd->fb_act_enable && fb_register_client(&dvfsrc_fb_notifier))
++		dev_info(dev, "unable to register fb\n");
+ 
+ 	return 0;
+ }
+@@ -1093,6 +1135,8 @@ static int mtk_dvfsrc_helper_remove(struct platform_device *pdev)
+ 	struct device *dev = &pdev->dev;
+ 	struct mtk_dvfsrc *dvfsrc = platform_get_drvdata(pdev);
+ 
++	if (dvfsrc->dvd->fb_act_enable)
++		fb_unregister_client(&dvfsrc_fb_notifier);
+ 	unregister_dvfsrc_debug_notifier(&dvfsrc->debug_notifier);
+ 	dvfsrc_unregister_sysfs(dev);
+ 	platform_driver_unregister(&mtk_dvfsrc_mt6397_driver);
+diff --git a/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.h b/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.h
+index 89e86858e..66588018b 100644
+--- a/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.h
++++ b/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.h
+@@ -61,6 +61,8 @@ struct dvfsrc_debug_data {
+ 	const struct dvfsrc_config *config;
+ 	const struct dvfsrc_qos_config *qos;
+ 	bool spm_stamp_en;
++	bool vcorefs_kick;	/* older ATF starts vcore DVFS on the kernel's kick */
++	bool fb_act_enable;	/* and takes the screen state from it */
+ };
+ 
+ struct mtk_dvfsrc {

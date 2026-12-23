@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:28:54 -0800
+Subject: [PATCH] Kompakt: DVFSRC writes the MT6761 register setup this ATF
+ leaves to the kernel, as 4.19 does
+
+---
+ drivers/soc/mediatek/mtk-dvfsrc.c | 90 ++++++++++++++++++++++++++++++-
+ 1 file changed, 89 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/mediatek/mtk-dvfsrc.c b/drivers/soc/mediatek/mtk-dvfsrc.c
+index d9f086b00..71243771c 100644
+--- a/drivers/soc/mediatek/mtk-dvfsrc.c
++++ b/drivers/soc/mediatek/mtk-dvfsrc.c
+@@ -60,6 +60,17 @@ struct dvfsrc_opp_desc {
+ 	u32 num_opp;
+ };
+ 
++/* the register setup an older ATF leaves to the kernel, per DRAM type */
++struct dvfsrc_setting {
++	u32 offset;
++	u32 val;
++};
++
++struct dvfsrc_setting_desc {
++	const struct dvfsrc_setting *setting;
++	u32 size;
++};
++
+ struct mtk_dvfsrc;
+ struct dvfsrc_soc_data {
+ 	const int *regs;
+@@ -67,6 +78,8 @@ struct dvfsrc_soc_data {
+ 	struct dvfsrc_domain *domains;
+ 	u32 num_opp_desc;
+ 	const struct dvfsrc_opp_desc *opps_desc;
++	u32 num_setting;
++	const struct dvfsrc_setting_desc *init_setting;
+ 	int (*get_target_level)(struct mtk_dvfsrc *dvfsrc);
+ 	int (*get_current_level)(struct mtk_dvfsrc *dvfsrc);
+ 	u32 (*get_vcore_level)(struct mtk_dvfsrc *dvfsrc);
+@@ -1052,6 +1065,15 @@ static void pstate_notifier_register(struct mtk_dvfsrc *dvfsrc)
+ 	register_scpsys_notifier(&dvfsrc->scpsys_notifier);
+ }
+ 
++static void dvfsrc_init_settings(struct mtk_dvfsrc *dvfsrc)
++{
++	const struct dvfsrc_setting_desc *desc = &dvfsrc->dvd->init_setting[dvfsrc->dram_type];
++	u32 i;
++
++	for (i = 0; i < desc->size; i++)
++		writel(desc->setting[i].val, dvfsrc->regs + desc->setting[i].offset);
++}
++
+ static int mtk_dvfsrc_probe(struct platform_device *pdev)
+ {
+ 	struct arm_smccc_res ares;
+@@ -1108,6 +1130,8 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
+ 	} else
+ 		dev_info(dvfsrc->dev, "dvfs mode is disabled\n");
+ #endif
++	if (dvfsrc->dvfsrc_enable && dvfsrc->dram_type < dvfsrc->dvd->num_setting)
++		dvfsrc_init_settings(dvfsrc);
+ 
+ #ifdef DVFSRC_OPP_BW_QUERY
+ 	dram_type = dvfsrc->dram_type;
+@@ -1504,6 +1528,70 @@ static const struct dvfsrc_soc_data mt6765_data = {
+ #endif
+ };
+ 
++static const struct dvfsrc_setting dvfsrc_mt6761_setting_0[] = {
++	{0xC, 0x00240009}, {0x14, 0x09000000},
++	{0x18, 0x003E362C}, {0x24, 0x00000033},
++	{0x28, 0x0000004C}, {0x3C, 0x00000007},
++	{0x40, 0x00000038}, {0x44, 0x000080C0},
++	{0x78, 0x000080C0}, {0x48, 0x000C0000},
++	{0x50, 0x00000036}, {0x84, 0x20000000},
++	{0xD8, 0x00000014}, {0x9C, 0x00000003},
++	{0xE0, 0x00010000}, {0xE4, 0x00020101},
++	{0xE8, 0x01020012}, {0xEC, 0x02120112},
++	{0xF0, 0x00230013}, {0xF4, 0x01230113},
++	{0xF8, 0x02230213}, {0xFC, 0x03230323},
++	{0x300, 0x20000000}, {0x604, 0x0000000C},
++	{0x180, 0x0000407F}, {0x0, 0x0000407B},
++	{0x0, 0x0000017B}, {0x300, 0x00000000},
++};
++
++static const struct dvfsrc_setting dvfsrc_mt6761_setting_1[] = {
++	{0xC, 0x00240009 }, {0x14, 0x09000000},
++	{0x18, 0x00000020 }, {0x24, 0x00000026},
++	{0x28, 0x00000033 }, {0x3C, 0x00000007},
++	{0x40, 0x00000038 }, {0x44, 0x000080C0},
++	{0x50, 0x00000020 }, {0x84, 0x20000000},
++	{0xD8, 0x00000014 }, {0x9C, 0x00000003},
++	{0xE0, 0x00010000 }, {0xE4, 0x00020101},
++	{0xE8, 0x01020012 }, {0xEC, 0x02120112},
++	{0xF0, 0x00230013 }, {0xF4, 0x01230113},
++	{0xF8, 0x02230213 }, {0xFC, 0x03230323},
++	{0x300, 0x20000000 }, {0x604, 0x0000000C},
++	{0x180, 0x0000407F }, {0x0, 0x0000407B},
++	{0x0, 0x0000017B}, {0x300, 0x00000000},
++};
++
++static const struct dvfsrc_setting_desc dvfsrc_setting_mt6761[] = {
++	{
++		.setting = dvfsrc_mt6761_setting_0,
++		.size = ARRAY_SIZE(dvfsrc_mt6761_setting_0),
++	}, {
++		.setting = dvfsrc_mt6761_setting_0,
++		.size = ARRAY_SIZE(dvfsrc_mt6761_setting_0),
++	}, {
++		.setting = dvfsrc_mt6761_setting_1,
++		.size = ARRAY_SIZE(dvfsrc_mt6761_setting_1),
++	}, {
++		.setting = dvfsrc_mt6761_setting_0,
++		.size = ARRAY_SIZE(dvfsrc_mt6761_setting_0),
++	}, {
++		.setting = dvfsrc_mt6761_setting_0,
++		.size = ARRAY_SIZE(dvfsrc_mt6761_setting_0),
++	}
++};
++
++static const struct dvfsrc_soc_data mt6761_data = {
++	DVFSRC_MT6765_SERIES_OPS,
++	.opps_desc = dvfsrc_opp_mt6765_desc,
++	.num_opp_desc = ARRAY_SIZE(dvfsrc_opp_mt6765_desc),
++	.init_setting = dvfsrc_setting_mt6761,
++	.num_setting = ARRAY_SIZE(dvfsrc_setting_mt6761),
++	.regs = mt6765_regs,
++#ifdef DVFSRC_FORCE_OPP_SUPPORT
++	.set_force_opp_level = mt6765_set_force_opp_level,
++#endif
++};
++
+ static int mtk_dvfsrc_remove(struct platform_device *pdev)
+ {
+ 	struct mtk_dvfsrc *dvfsrc = platform_get_drvdata(pdev);
+@@ -1559,7 +1647,7 @@ static const struct of_device_id mtk_dvfsrc_of_match[] = {
+ 		.data = &mt6765_data,
+ 	}, {
+ 		.compatible = "mediatek,mt6761-dvfsrc",
+-		.data = &mt6765_data,
++		.data = &mt6761_data,
+ 	}, {
+ 		/* sentinel */
+ 	},
