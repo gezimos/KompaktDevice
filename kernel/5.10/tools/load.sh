@@ -33,7 +33,7 @@ sh $D/fixup.sh
 # what init has already run for nodes that are not there yet; it does the later sections itself
 perms=$(sh $D/perms.sh '^on (early-init|init|early-fs|fs|post-fs|late-fs)[[:space:]]*$' |
     while read -r c a f; do [ -e "$f" ] || echo "$c $a $f"; done)
-for g in gpu light eink cam keys audio power conn sensor; do load $g; done
+for g in mem gpu light eink cam keys audio power conn sensor; do load $g; done
 [ "$n" = 0 ] && gap= || gap=5    # loading all three at once has hung the phone: after such a boot, one at a time
 load modem $gap    # before ccci_mdinit starts the modem on boot
 echo "$perms" | while read -r c a f; do [ -e "$f" ] && $c "$a" "$f"; done

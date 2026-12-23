@@ -117,10 +117,10 @@ SENSOR_SET="scp hwmon sensor_list sensorHub accelhub gyrohub maghub alspshub bar
 GPU_SET="fhctl nvmem_mtk-devinfo clk-mt6761-pg clk-mt6761-mm clk-mt6761-cam mtk_gpufreq_mt6761 pvrsrvkm"
 
 # load.sh's groups, in its order; eink and modem one module at a time, in exactly this order
-LOAD_GROUPS="gpu light eink cam keys audio power conn modem sensor"
+LOAD_GROUPS="mem gpu light eink cam keys audio power conn modem sensor"
 group_sets() {
     case $1 in
-        gpu) echo "${GPU_SET// /,}" ;; light) echo pwm-mtk-disp,leds-mtk-pwm,mt6370-backlight ;;
+        mem) echo lzo-rle,zram ;; gpu) echo "${GPU_SET// /,}" ;; light) echo pwm-mtk-disp,leds-mtk-pwm,mt6370-backlight ;;
         eink) echo "$EINK_ORDER" ;; cam) echo "${CAM_SET// /,}" ;; keys) echo mtk-kpd,mtk-pmic-keys ;;
         audio) echo "${AUDIO_SET// /,}" ;; power) echo "${POWER_SET// /,}" ;; conn) echo "${CONN_SET// /,}" ;;
         modem) echo ccci_md_clk ccci_ccif ccci_cldma ;; sensor) echo "${SENSOR_SET// /,}" ;;
