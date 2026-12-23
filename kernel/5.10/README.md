@@ -103,6 +103,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0049 | the DVFSRC helper kicks vcore DVFS and reports the screen state (`FB_ACTION`) to ATF, as 4.19's `dvfsrc-up` |
 | 0059 | config: no generic NFC stack, as 4.19; its `/sys/class/nfc` kept the NXP driver from probing |
 | 0060, 0061 | USB host: the extcon waits for the charger driver and reads its type at probe; dual role again |
+| 0062 | SMI clocks go off and on around system sleep, as upstream: sleep gated them while still counted on, and the camera domain could not power off |
+| 0063 | i2c2/3/4/6 get multi-channel mode back on resume, as 4.19; the camera sensor and NFC stopped answering after deep sleep |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's

@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 01:56:44 -0800
+Subject: [PATCH] memory: mtk-smi: turn the clocks off and on around system
+ sleep
+
+---
+ drivers/memory/mtk-smi.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/memory/mtk-smi.c b/drivers/memory/mtk-smi.c
+index fff1057f3..13c0b49e2 100644
+--- a/drivers/memory/mtk-smi.c
++++ b/drivers/memory/mtk-smi.c
+@@ -2369,6 +2369,8 @@ static int __maybe_unused mtk_smi_larb_suspend(struct device *dev)
+ 
+ static const struct dev_pm_ops smi_larb_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(mtk_smi_larb_suspend, mtk_smi_larb_resume, NULL)
++	SET_LATE_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
++				     pm_runtime_force_resume)
+ };
+ 
+ static struct platform_driver mtk_smi_larb_driver = {
+@@ -3271,6 +3273,8 @@ static int __maybe_unused mtk_smi_common_suspend(struct device *dev)
+ 
+ static const struct dev_pm_ops smi_common_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(mtk_smi_common_suspend, mtk_smi_common_resume, NULL)
++	SET_LATE_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
++				     pm_runtime_force_resume)
+ };
+ 
+ static struct platform_driver mtk_smi_common_driver = {
