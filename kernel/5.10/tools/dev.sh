@@ -109,7 +109,7 @@ swap() {
 }
 
 EINK_ORDER="meink_hal meink kompakt_eink meink_loader spi-mt65xx"   # meink before the open driver, the SPI controller last
-CONN_SET="connfem wmt_drv wmt_chrdev_wifi wlan_drv_gen4m bt_drv_connac1x gps_drv"
+CONN_SET="connfem wmt_drv wmt_chrdev_wifi bt_drv_connac1x gps_drv"
 POWER_SET="mt6370 mt6370-adc mt6370-regulator mt6370-charger leds-mt6370-flash leds-mt6370-rgb mt635x-auxadc rtc-mt6397 mt6357_battery mtk_pd_adapter mtk_charger_framework"
 CAM_SET="clk-mt6761-mipi0a clk-mt6761-vcodec clk-mt6761-cam mtk-smi mtk_iommu mtk-icc-core mmprofile mtk-smi-dbg mtk-cmdq-drv-ext cmdq-platform-mt6761 cmdq_helper_inf mdp_drv_mt6761 camera_mem camera_isp_3_m imgsensor_isp3_m camera_eeprom_isp3_m mainaf vcodec_kernel_common_driver vcodec_kernel_driver-v1 jpeg_enc"
 AUDIO_SET="mtk_dramc clk-mt6761-audio mtk-auddrv-gpio mtk-soc-sound mtk-soc-sound-cycle-dependent snd-soc-rt5509 mtk-soc-speaker-amp snd-mtk-soc-codec-6357 nvmem-mt635x-efuse mt6357-accdet mtk-soc-codec-dummy mtk-soc-dai-routing mtk-soc-dai-stub mtk-soc-pcm-capture2 mtk-soc-pcm-capture mtk-soc-pcm-bt-dai mtk-soc-pcm-dl1-awb mtk-soc-pcm-deep-buffer-dl mtk-soc-pcm-dl1-i2s0Dl1 mtk-soc-pcm-dl1-bt mtk-soc-pcm-fm-i2s mtk-soc-pcm-fm-i2s-awb mtk-soc-pcm-dl1 mtk-soc-pcm-fmtx mtk-soc-pcm-i2s0-awb mtk-soc-pcm-hp-impedance mtk-soc-pcm-mrgrx-awb mtk-soc-pcm-i2s2-adc2 mtk-soc-pcm-routing mtk-soc-pcm-mrgrx mtk-soc-pcm-uldlloopback mtk-soc-pcm-voice-usb-echoref mtk-soc-tdm-capture mtk-btcvsd mtk-soc-machine"
@@ -117,12 +117,12 @@ SENSOR_SET="scp hwmon sensor_list sensorHub accelhub gyrohub maghub alspshub bar
 GPU_SET="fhctl nvmem_mtk-devinfo clk-mt6761-pg clk-mt6761-mm clk-mt6761-cam mtk_gpufreq_mt6761 pvrsrvkm"
 
 # load.sh's groups, in its order; eink and modem one module at a time, in exactly this order
-LOAD_GROUPS="mem gpu light eink cam keys audio power conn modem sensor"
+LOAD_GROUPS="mem gpu light eink cam keys audio power conn modem sensor wlan"
 group_sets() {
     case $1 in
         mem) echo lzo-rle,zram ;; gpu) echo "${GPU_SET// /,}" ;; light) echo pwm-mtk-disp,leds-mtk-pwm,mt6370-backlight ;;
         eink) echo "$EINK_ORDER" ;; cam) echo "${CAM_SET// /,}" ;; keys) echo mtk-kpd,mtk-pmic-keys ;;
-        audio) echo "${AUDIO_SET// /,}" ;; power) echo "${POWER_SET// /,},mt6761_dcm" ;; conn) echo "${CONN_SET// /,}" ;;
+        audio) echo "${AUDIO_SET// /,}" ;; power) echo "${POWER_SET// /,},mt6761_dcm" ;; conn) echo "${CONN_SET// /,}" ;; wlan) echo wlan_drv_gen4m ;;
         modem) echo ccci_md_clk ccci_ccif ccci_cldma ;; sensor) echo "${SENSOR_SET// /,}" ;;
     esac
 }
@@ -172,7 +172,7 @@ case $cmd in
         su_ 'stop cameraserver; stop camerahalserver; start camerahalserver; start cameraserver; stop media; start media; stop vendor.light-default; start vendor.light-default; stop surfaceflinger; stop vendor.hwcomposer-2-1; start vendor.hwcomposer-2-1; start surfaceflinger'
         su_ 'dmesg | grep kompakt510' | cut -c1-120 ;;
     power) load $POWER_SET > /dev/null 2>&1; su_ 'cd /sys/class/power_supply; for p in *; do echo "$p: $(cat $p/type) $(cat $p/capacity 2>/dev/null)% $(cat $p/status 2>/dev/null) online=$(cat $p/online 2>/dev/null)"; done' ;;
-    wifi) for m in $CONN_SET; do load $m 2>&1 | grep -E 'insmod|wmt|WMT|wlan|conn|Oops|BUG|firmware'; done ;;
+    wifi) for m in $CONN_SET wlan_drv_gen4m; do load $m 2>&1 | grep -E 'insmod|wmt|WMT|wlan|conn|Oops|BUG|firmware'; done ;;
     eink) for m in $EINK_ORDER; do load $m 2>&1 | grep -E 'insmod|kompakt-eink' ; done; su_ "dmesg | grep -E 'kompakt-eink' | tail -6" | cut -c1-170 ;;
     perms) adb_ push -q "$T/perms.sh" /data/local/tmp/perms.sh && su_ 'sh /data/local/tmp/perms.sh | while read -r c a f; do [ -e "$f" ] && $c "$a" "$f"; done; rm -f /data/local/tmp/perms.sh' && echo "perms replayed" ;;
     hwc) hwc ;;

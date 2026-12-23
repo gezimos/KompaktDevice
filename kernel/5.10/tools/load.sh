@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Kompakt 5.10: loads the drivers first stage does not carry, one group after another in the order
 # dev.sh install wrote them. kompakt510.rc runs it at post-fs-data, before the HALs start on boot;
-# `late` is the slow part, in the background: the sensor hub firmware.
+# `late` is the slow part, in the background: Wi-Fi and the sensor hub firmware.
 D=${0%/*}
 log() { echo "kompakt510: $*" > /dev/kmsg; }
 [ "$(uname -r)" = "$(cat $D/release)" ] || { log "modules are for $(cat $D/release), not $(uname -r)"; exit 1; }
@@ -19,6 +19,8 @@ load() {    # <group> [seconds after each module]
 }
 
 if [ "${1:-}" = late ]; then
+    # as init.wlan_drv.rc does: the driver takes the firmware's memory from wmt_drv, which only has it once the chip is up
+    { until [ "$(getprop vendor.connsys.driver.ready)" = yes ]; do sleep 0.2; done; load wlan; } &
     sleep 5
     echo 666 > /sys/class/misc/scp/scp_reset; sleep 15    # the sensor firmware only answers a restart
     stop vendor.sensors-hal-2-0-multihal; start vendor.sensors-hal-2-0-multihal    # it found no hubs before the restart
