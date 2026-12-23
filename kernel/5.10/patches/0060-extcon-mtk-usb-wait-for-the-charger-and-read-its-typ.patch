@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:54:40 -0800
+Subject: [PATCH] extcon: mtk-usb: wait for the charger and read its type at
+ probe
+
+---
+ drivers/misc/mediatek/extcon/extcon-mtk-usb.c | 22 +++++++++----------
+ 1 file changed, 10 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/misc/mediatek/extcon/extcon-mtk-usb.c b/drivers/misc/mediatek/extcon/extcon-mtk-usb.c
+index 9ad02682f..afcb6cbb4 100644
+--- a/drivers/misc/mediatek/extcon/extcon-mtk-usb.c
++++ b/drivers/misc/mediatek/extcon/extcon-mtk-usb.c
+@@ -172,24 +172,12 @@ static int mtk_usb_extcon_psy_init(struct mtk_extcon_info *extcon)
+ 	int ret = 0;
+ 	struct device *dev = extcon->dev;
+ 
+-	extcon->usb_psy = devm_power_supply_get_by_phandle(dev, "charger");
+-	if (IS_ERR_OR_NULL(extcon->usb_psy)) {
+-		dev_err(dev, "fail to get usb_psy\n");
+-		return -EINVAL;
+-	}
+-
+ 	INIT_DELAYED_WORK(&extcon->wq_psy, mtk_usb_extcon_psy_detector);
+ 
+ 	extcon->psy_nb.notifier_call = mtk_usb_extcon_psy_notifier;
+ 	ret = power_supply_reg_notifier(&extcon->psy_nb);
+ 	if (ret)
+ 		dev_err(dev, "fail to register notifer\n");
+-/*
+-	if (usb_is_online(extcon))
+-		mtk_usb_extcon_set_role(extcon, USB_ROLE_DEVICE);
+-	else
+-		mtk_usb_extcon_set_role(extcon, USB_ROLE_NONE);
+-*/
+ 	return ret;
+ }
+ 
+@@ -533,6 +521,13 @@ static int mtk_usb_extcon_probe(struct platform_device *pdev)
+ 
+ 	extcon->dev = dev;
+ 
++	/* wait for the charger driver: it says when a computer is connected */
++	extcon->usb_psy = devm_power_supply_get_by_phandle(dev, "charger");
++	if (!extcon->usb_psy)
++		return -EPROBE_DEFER;
++	if (IS_ERR(extcon->usb_psy))
++		return PTR_ERR(extcon->usb_psy);
++
+ 	/* extcon */
+ 	extcon->edev = devm_extcon_dev_allocate(dev, usb_extcon_cable);
+ 	if (IS_ERR(extcon->edev)) {
+@@ -612,6 +607,9 @@ static int mtk_usb_extcon_probe(struct platform_device *pdev)
+ 		dev_err(dev, "failed to init tcpc\n");
+ #endif
+ 
++	/* the charger type may have been detected before the notifier was registered */
++	queue_delayed_work(system_power_efficient_wq, &extcon->wq_psy, 0);
++
+ 	platform_set_drvdata(pdev, extcon);
+ 
+ 	return 0;

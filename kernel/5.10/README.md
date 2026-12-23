@@ -69,7 +69,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0006 | config: no LTO, CFI, shadow call stack or FPSGO, the system dma-heap built in |
 | 0007 | SPI polarity through `sysirq` as on 4.19: the 5.10 DT has every SPI level high, and neither the preloader, ATF nor LK sets the polarity |
 | 0008 | 5.10-only DT in `mt6761.dts`: LK applies the dtbo to its own 4.19 dtb too; `microtrust,real-drv`, without which the Microtrust driver leaves the TEE down |
-| 0009 | USB device only (`dr_mode = "peripheral"`) until the MT6370 Type-C chain is ported |
+| 0009 | USB device only (`dr_mode = "peripheral"`) until the MT6370 Type-C chain was ported; undone by 0061 |
 | 0010 | no `dummy_udc`, which Android could bind adb to |
 | 0011 | the open e-ink driver (`kompakt_eink.ko`) and loader as KompaktDevice 1.4's patches 0020–0079 leave them, on 5.10 |
 | 0012 | the DRM file is `kompakt-drm.c`: `kompakt_eink` is the open driver's module name |
@@ -92,7 +92,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0033, 0038 | fingerprint: the IRQ freed once; the SPI clock held for the secure world, as 4.19 |
 | 0034, 0035, 0037 | front light full range with AAL off it, the thermal cap kept; MT6370 flash switches at 4.19's sysfs paths |
 | 0039 | `dramc` gets the RAM type and speeds this LK does not pass: LPDDR3, 1866/1534/1466 |
-| 0040, 0041 | USB repeats its SPM resource request when the sleep driver loads after it (plugged-in deep sleep); device-only USB follows unplug and replug from charger detection |
+| 0040, 0041 | USB repeats its SPM resource request when the sleep driver loads after it (plugged-in deep sleep); device-only USB follows unplug and replug from charger detection (the latter undone by 0061) |
 | 0042 | ION serves the 4.19 handle ioctls and MediaTek's custom commands (`GET_PHYS`, `GET_IOVA`, cache sync); a buffer's device address lives as long as the buffer, as with 4.19's M4U, for 32-bit callers too; replaces 0015's stub |
 | 0043 | the ISP driver keeps 4.19's ioctl numbering and structs |
 | 0044 | MDP: `/dev/mtk_cmdq`, 4.19's `cmdqSecDataStruct` and 4.19's cmdq event numbering |
@@ -101,6 +101,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0047 | the 4.19 JPEG encoder interface (`/proc/mtk_jpeg`), 4.19's register code with buffers from ION |
 | 0048 | DVFSRC writes the MT6761 register setup this ATF leaves to the kernel |
 | 0049 | the DVFSRC helper kicks vcore DVFS and reports the screen state (`FB_ACTION`) to ATF, as 4.19's `dvfsrc-up` |
+| 0059 | config: no generic NFC stack, as 4.19; its `/sys/class/nfc` kept the NXP driver from probing |
+| 0060, 0061 | USB host: the extcon waits for the charger driver and reads its type at probe; dual role again |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
