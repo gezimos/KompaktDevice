@@ -19,10 +19,10 @@ MODE=${3:-}
 # mtk_wdt: LK leaves the watchdog running (about 32 s), so it has to be fed from first stage on
 # isee: the Microtrust TEE, which keymaster and with it vold need. The rest: USB device mode, for adb
 BOOT_MODULES="mtk_wdt mtk_dramc dvfsrc-opp-mt6761 clk-common clk-mt6761 clkbuf mtk-scpsys mtk-scpsys-mt6761 pinctrl-mtk-v2
-    pinctrl-mt6761 mtk-pmic-wrap mt6397 mt6357-regulator mtk-dvfsrc-regulator mtk-dvfsrc-helper mtk_qos_legacy nvmem_mtk-devinfo CPU_DVFS mtk-mmc isee
+    pinctrl-mt6761 mtk-pmic-wrap mt6397 mt6357-regulator mtk-dvfsrc-regulator mtk-dvfsrc-helper mtk_qos_legacy nvmem_mtk-devinfo CPU_DVFS mt6577_auxadc mtk-mmc isee
     i2c-mt65xx mt6370 mt6370-adc mt6370-regulator mt6370-charger tcpc_mt6370 rt_pd_manager phy-mtk-tphy
     extcon-mtk-usb musb_hdrc musb_main mt635x-auxadc rtc-mt6397 mt6357-charger-type mt6357_battery
-    mtk_pd_adapter mtk_charger_framework mtk_chg_type_det regulator-vibrator cfg80211 mt6577_auxadc"
+    mtk_pd_adapter mtk_charger_framework mtk_chg_type_det regulator-vibrator cfg80211"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
