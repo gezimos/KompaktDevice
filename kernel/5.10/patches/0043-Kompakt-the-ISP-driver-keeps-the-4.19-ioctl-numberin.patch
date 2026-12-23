@@ -1,0 +1,169 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:28:51 -0800
+Subject: [PATCH] Kompakt: the ISP driver keeps the 4.19 ioctl numbering and
+ structs the vendor camera userspace was built against
+
+---
+ .../mediatek/cameraisp/src/isp_3/cam_qos_3.c  | 62 -------------------
+ .../cameraisp/src/isp_3/camera_isp_3_m.c      |  7 +--
+ .../cameraisp/src/isp_3/inc/camera_isp.h      | 18 ++----
+ 3 files changed, 7 insertions(+), 80 deletions(-)
+
+diff --git a/drivers/misc/mediatek/cameraisp/src/isp_3/cam_qos_3.c b/drivers/misc/mediatek/cameraisp/src/isp_3/cam_qos_3.c
+index 6a63281df..0ac0c6c7e 100644
+--- a/drivers/misc/mediatek/cameraisp/src/isp_3/cam_qos_3.c
++++ b/drivers/misc/mediatek/cameraisp/src/isp_3/cam_qos_3.c
+@@ -163,64 +163,6 @@ void mtk_pmqos_add(struct device *dev, enum ISP_CAM_TYPE_ENUM module, u32 portID
+ 				break;
+ 			}
+ 			break;
+-		case _aao_:
+-		case _aao_d_:
+-			switch (module) {
+-			case ISP_CAM_TYPE_CAM0:
+-			case ISP_CAM_TYPE_CAM1:
+-				gCAM_BW_REQ[module][portID] = mtk_icc_get(dev,
+-					MASTER_LARB_PORT(m4u_port.l2_cam_aao),
+-					SLAVE_COMMON(0));
+-				break;
+-			default:
+-				LOG_NOTICE("portID(%d): unsupported module:%d\n", portID, module);
+-				break;
+-			}
+-			break;
+-		case _afo_:
+-		case _afo_d_:
+-			switch (module) {
+-			case ISP_CAM_TYPE_CAM0:
+-				gCAM_BW_REQ[module][portID] = mtk_icc_get(dev,
+-					MASTER_LARB_PORT(m4u_port.l2_cam_afo),
+-					SLAVE_COMMON(0));
+-				break;
+-			case ISP_CAM_TYPE_CAM1:
+-				gCAM_BW_REQ[module][portID] = mtk_icc_get(dev,
+-					MASTER_LARB_PORT(m4u_port.l2_cam_afo_d),
+-					SLAVE_COMMON(0));
+-				break;
+-			default:
+-				LOG_NOTICE("portID(%d): unsupported module:%d\n", portID, module);
+-				break;
+-			}
+-			break;
+-		case _lcso_:
+-			switch (module) {
+-			case ISP_CAM_TYPE_CAM0:
+-			case ISP_CAM_TYPE_CAM1:
+-				gCAM_BW_REQ[module][portID] = mtk_icc_get(dev,
+-					MASTER_LARB_PORT(m4u_port.l2_cam_lcso),
+-					SLAVE_COMMON(0));
+-				break;
+-			default:
+-				LOG_NOTICE("portID(%d): unsupported module:%d\n", portID, module);
+-				break;
+-			}
+-			break;
+-		case _esfko_:
+-			switch (module) {
+-			case ISP_CAM_TYPE_CAM0:
+-			case ISP_CAM_TYPE_CAM1:
+-				gCAM_BW_REQ[module][portID] = mtk_icc_get(dev,
+-					MASTER_LARB_PORT(m4u_port.l2_cam_esfko),
+-					SLAVE_COMMON(0));
+-				break;
+-			default:
+-				LOG_NOTICE("portID(%d): unsupported module:%d\n", portID, module);
+-				break;
+-			}
+-			break;
+ 		default:
+ 			LOG_NOTICE("module(%d): unsupported port:%d\n", module, portID);
+ 			break;
+@@ -238,10 +180,6 @@ void mtk_pmqos_set(enum ISP_CAM_TYPE_ENUM module, u32 portID, struct ISP_BW bw)
+ 		switch (portID) {
+ 		case _imgo_:
+ 		case _rrzo_:
+-		case _aao_:
+-		case _afo_:
+-
+-		case _lcso_:
+ 		case _ufeo_:
+ 		{
+ 			ret = mtk_icc_set_bw(gCAM_BW_REQ[module][portID],
+diff --git a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
+index d364edfe7..ae48ededc 100644
+--- a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
++++ b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
+@@ -11211,7 +11211,6 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+ 	case ISP_SET_PM_QOS_INFO:
+ 		{
+ 			struct ISP_PM_QOS_INFO_STRUCT pm_qos_info;
+-			int dma_port = 0;
+ 
+ 			if (copy_from_user(&pm_qos_info, (void *)Param,
+ 				sizeof(struct ISP_PM_QOS_INFO_STRUCT)) == 0) {
+@@ -11227,12 +11226,10 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+ 				}
+ 				G_PM_QOS[pm_qos_info.module].bw_sum =
+ 					pm_qos_info.bw_value;
++				G_PM_QOS[pm_qos_info.module].fps =
++					pm_qos_info.fps;
+ 				G_PM_QOS[pm_qos_info.module].upd_flag =
+ 					MTRUE;
+-				for (dma_port = 0; dma_port < _rt_dma_max_; dma_port++) {
+-					G_PM_QOS[pm_qos_info.module].port_bw[dma_port] =
+-					pm_qos_info.port_bw[dma_port];
+-				}
+ 
+ 				log_dbg("ISP_SET_PM_QOS_INFO bw:(%d), upd_flag:(%d), module:(%d)\n",
+ 					pm_qos_info.bw_value,
+diff --git a/drivers/misc/mediatek/cameraisp/src/isp_3/inc/camera_isp.h b/drivers/misc/mediatek/cameraisp/src/isp_3/inc/camera_isp.h
+index c49c465d3..509c6ece1 100644
+--- a/drivers/misc/mediatek/cameraisp/src/isp_3/inc/camera_isp.h
++++ b/drivers/misc/mediatek/cameraisp/src/isp_3/inc/camera_isp.h
+@@ -586,17 +586,10 @@ enum _isp_dma_enum_ {
+ 	_camsv2_imgo_,		/* 16 */
+ 	_mfbo_,			/* 17 */
+ 	_feo_,			/* 18 */
+-	_aao_,			/* 19 */
+-	_aao_d_,		/* 20 */
+-	_afo_,			/* 21 */
+-	_afo_d_,		/* 22 */
+-	_lcso_,			/* 23 */
+-	_lcso_d_,		/* 24 */
+-	_esfko_,		/* 25 */
+-	_wrot_,			/* 26 */
+-	_wdma_,			/* 27 */
+-	_jpeg_,			/* 28 */
+-	_venc_stream_,	/* 29 */
++	_wrot_,			/* 19 */
++	_wdma_,			/* 20 */
++	_jpeg_,			/* 21 */
++	_venc_stream_,		/* 22 */
+ 	_rt_dma_max_
+ };
+ /*  */
+@@ -772,7 +765,6 @@ struct ISP_PM_QOS_INFO_STRUCT {
+ 	unsigned int       bw_value;
+ 	unsigned int       module;
+ 	unsigned int       fps;
+-	struct ISP_BW      port_bw[_rt_dma_max_]; /* For k510 */
+ };
+ 
+ /* struct for enqueue/dequeue control in ihalpipe wrapper */
+@@ -1004,7 +996,6 @@ enum ISP_CMD_ENUM {
+ 	ISP_CMD_SET_PM_QOS_INFO,
+ 	ISP_CMD_SET_ISPCLK,
+ 	ISP_CMD_GET_ISPCLK,
+-	ISP_CMD_CLR_ISPCLK,
+ 	ISP_CMD_WAKELOCK_CTRL,
+ 	ISP_CMD_GET_VSYNC_CNT,
+ 	ISP_CMD_RESET_VSYNC_CNT,
+@@ -1017,6 +1008,7 @@ enum ISP_CMD_ENUM {
+ 	ISP_CMD_GET_MARK2QUERY_TIME,
+ 	/* query time information between read and mark */
+ 	ISP_CMD_FLUSH_IRQ_REQUEST,	/* flush signal */
++	ISP_CMD_CLR_ISPCLK,	/* Kompakt: last, the vendor userspace has the 4.19 numbering */
+ };
+ /*  */
+ #define ISP_RESET_CAM_P1    _IO(ISP_MAGIC, ISP_CMD_RESET_CAM_P1)

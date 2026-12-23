@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 15:25:58 -0800
+Subject: [PATCH] Kompakt: the video codec requests its level-low interrupts as
+ 4.19 does
+
+---
+ drivers/misc/mediatek/videocodec/mtk_vcodec_intr.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mediatek/videocodec/mtk_vcodec_intr.c b/drivers/misc/mediatek/videocodec/mtk_vcodec_intr.c
+index 8cb2ff411..52fddc944 100644
+--- a/drivers/misc/mediatek/videocodec/mtk_vcodec_intr.c
++++ b/drivers/misc/mediatek/videocodec/mtk_vcodec_intr.c
+@@ -195,7 +195,7 @@ irqreturn_t video_intr_dlr2(int irq, void *priv)
+ int mtk_vcodec_irq_setup(struct platform_device *pdev, struct mtk_vcodec_dev *dev)
+ {
+ 	if (request_irq(dev->dec_irq, (irq_handler_t)video_intr_dlr,
+-			IRQF_TRIGGER_HIGH, VCODEC_DEVNAME, dev) < 0) {
++			IRQF_TRIGGER_LOW, VCODEC_DEVNAME, dev) < 0) {
+ 		/* Add one line comment for avoid kernel coding style,
+ 		 * WARNING:BRACES:
+ 		 */
+@@ -206,7 +206,7 @@ int mtk_vcodec_irq_setup(struct platform_device *pdev, struct mtk_vcodec_dev *de
+ 	}
+ 
+ 	if (request_irq(dev->enc_irq, (irq_handler_t)video_intr_dlr2,
+-			IRQF_TRIGGER_HIGH, VCODEC_DEVNAME, dev) < 0) {
++			IRQF_TRIGGER_LOW, VCODEC_DEVNAME, dev) < 0) {
+ 		/* Add one line comment for avoid kernel coding style,
+ 		 * WARNING:BRACES:
+ 		 */

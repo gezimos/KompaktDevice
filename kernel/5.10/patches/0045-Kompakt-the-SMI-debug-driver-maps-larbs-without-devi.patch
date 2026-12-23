@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 15:25:57 -0800
+Subject: [PATCH] Kompakt: the SMI debug driver maps larbs without
+ device-managed resources, so an unbound larb can still probe
+
+---
+ drivers/misc/mediatek/smi/mtk-smi-dbg.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/misc/mediatek/smi/mtk-smi-dbg.c b/drivers/misc/mediatek/smi/mtk-smi-dbg.c
+index b191a8c14..10a51ac44 100644
+--- a/drivers/misc/mediatek/smi/mtk-smi-dbg.c
++++ b/drivers/misc/mediatek/smi/mtk-smi-dbg.c
+@@ -637,9 +637,10 @@ static s32 mtk_smi_dbg_parse(struct platform_device *pdev,
+ 		return -EINVAL;
+ 	node[id].pa = res->start;
+ 
+-	va = devm_ioremap(&pdev->dev, res->start, 0x1000);
+-	if (IS_ERR(va))
+-		return PTR_ERR(va);
++	/* not devm: devres on a larb not yet bound makes its probe fail */
++	va = ioremap(res->start, 0x1000);
++	if (!va)
++		return -ENOMEM;
+ 	node[id].va = va;
+ 
+ 	node[id].regs_nr = larb ? SMI_LARB_REGS_NR : SMI_COMM_REGS_NR;
