@@ -171,7 +171,7 @@ and falls back after two; reset it after testing.
 - Fingerprint needs `CONFIG_MICROTRUST_TEE_K_IOCTL` and a runtime switch not yet committed, and is
   enabled by hand after each boot.
 - Idle: SODI, SODI3 and deep idle are never entered (blocked by clocks); `mcdi` is not loaded at boot.
-- GPS loads without a fix yet; NFC has no 5.10 driver; the always-on display and brightness slider are untested.
+- GPS loads without a fix yet; the always-on display is not ported.
 - `emimpu` fails its probe (no `dram_start`); 4.19 ran without an EMI MPU, so nothing depends on it.
 - Not carried: MGLRU, `nvrom_write`; about 300 flagged Mudita files are unread.
 - `init.project.rc` loads the 4.19 vendor modules by name; 5.10 rejects them.
