@@ -6,11 +6,11 @@ Subject: [PATCH] Kompakt: the CLDMA exception dump skips queues that were
 
 A modem fault before the handshake left the rings NULL and the dump oopsed the AP.
 ---
- drivers/misc/mediatek/eccci/hif/ccci_hif_cldma.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/misc/mediatek/eccci/hif/ccci_hif_cldma.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
 diff --git a/drivers/misc/mediatek/eccci/hif/ccci_hif_cldma.c b/drivers/misc/mediatek/eccci/hif/ccci_hif_cldma.c
-index c0a7cfec7..5f1519953 100644
+index c0a7cfec7..b89b7fc29 100644
 --- a/drivers/misc/mediatek/eccci/hif/ccci_hif_cldma.c
 +++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_cldma.c
 @@ -462,6 +462,10 @@ static int md_cldma_hif_dump_status(unsigned char hif_id,
@@ -24,3 +24,13 @@ index c0a7cfec7..5f1519953 100644
  	if (q_bitmap == -1) {
  		cldma_dump_packet_history(md_ctrl);
  		cldma_dump_all_tx_gpd(md_ctrl);
+@@ -2201,6 +2205,9 @@ static int md_cd_clear_all_queue(unsigned char hif_id, enum DIRECTION dir)
+ 	unsigned long flags;
+ 	struct md_cd_ctrl *md_ctrl = cldma_ctrl;
+ 
++	if (md_ctrl->cldma_state == HIF_CLDMA_STATE_NONE)	/* no rings before late init */
++		return 0;
++
+ 	if (dir == OUT) {
+ 		for (i = 0; i < QUEUE_LEN(md_ctrl->txq); i++) {
+ 			spin_lock_irqsave(&md_ctrl->txq[i].ring_lock, flags);
