@@ -1,0 +1,256 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kalesh Singh <kaleshsingh@google.com>
+Date: Wed, 9 Nov 2022 13:28:47 -0800
+Subject: [PATCH] ANDROID: GKI: MGLRU ABI Fixup
+
+ - Rename some struct members to match previous implementation
+ - Reorder struct to match previous implementation
+ - Fix up member types as in previous implementation
+ - Keep the now unused header includes, deleting them
+   causes 1000s of CRC mismatches
+
+Bug: 249601646
+Change-Id: I39fb30725ed03abbe078d97c7c86fb62e3e316c9
+Signed-off-by: Kalesh Singh <kaleshsingh@google.com>
+(cherry picked from commit fd1290ee6ccea0aa57f9734b661270a9090385ed)
+---
+ include/linux/mm_types.h | 17 ++++++++++-------
+ include/linux/mmzone.h   |  6 ++++--
+ mm/vmscan.c              | 36 +++++++++++++++++++-----------------
+ 3 files changed, 33 insertions(+), 26 deletions(-)
+
+diff --git a/include/linux/mm_types.h b/include/linux/mm_types.h
+index 327775b37..49653ca96 100644
+--- a/include/linux/mm_types.h
++++ b/include/linux/mm_types.h
+@@ -3,6 +3,7 @@
+ #define _LINUX_MM_TYPES_H
+ 
+ #include <linux/mm_types_task.h>
++#include <linux/sched.h>
+ 
+ #include <linux/auxvec.h>
+ #include <linux/list.h>
+@@ -15,6 +16,8 @@
+ #include <linux/page-flags-layout.h>
+ #include <linux/workqueue.h>
+ #include <linux/seqlock.h>
++#include <linux/nodemask.h>
++#include <linux/mmdebug.h>
+ #include <linux/android_kabi.h>
+ 
+ #include <asm/mmu.h>
+@@ -602,16 +605,16 @@ struct mm_struct {
+ 		struct {
+ 			/* this mm_struct is on lru_gen_mm_list */
+ 			struct list_head list;
++#ifdef CONFIG_MEMCG
++			/* points to the memcg of "owner" above */
++			struct mem_cgroup *memcg;
++#endif
+ 			/*
+ 			 * Set when switching to this mm_struct, as a hint of
+ 			 * whether it has been used since the last time per-node
+ 			 * page table walkers cleared the corresponding bits.
+ 			 */
+-			unsigned long bitmap;
+-#ifdef CONFIG_MEMCG
+-			/* points to the memcg of "owner" above */
+-			struct mem_cgroup *memcg;
+-#endif
++			nodemask_t nodes;
+ 		} lru_gen;
+ #endif /* CONFIG_LRU_GEN */
+ 
+@@ -660,7 +663,7 @@ void lru_gen_migrate_mm(struct mm_struct *mm);
+ static inline void lru_gen_init_mm(struct mm_struct *mm)
+ {
+ 	INIT_LIST_HEAD(&mm->lru_gen.list);
+-	mm->lru_gen.bitmap = 0;
++	nodes_clear(mm->lru_gen.nodes);
+ #ifdef CONFIG_MEMCG
+ 	mm->lru_gen.memcg = NULL;
+ #endif
+@@ -673,7 +676,7 @@ static inline void lru_gen_use_mm(struct mm_struct *mm)
+ 	 * used since the last time it cleared the bitmap. So it might be worth
+ 	 * walking the page tables of this mm_struct to clear the accessed bit.
+ 	 */
+-	WRITE_ONCE(mm->lru_gen.bitmap, -1);
++	nodes_setall(mm->lru_gen.nodes);
+ }
+ 
+ #else /* !CONFIG_LRU_GEN */
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 7047e0ea0..30b55195f 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -387,7 +387,7 @@ struct lru_gen_struct {
+ 	/* the multi-gen LRU lists, lazily sorted on eviction */
+ 	struct list_head lists[MAX_NR_GENS][ANON_AND_FILE][MAX_NR_ZONES];
+ 	/* the multi-gen LRU sizes, eventually consistent */
+-	long nr_pages[MAX_NR_GENS][ANON_AND_FILE][MAX_NR_ZONES];
++	unsigned long nr_pages[MAX_NR_GENS][ANON_AND_FILE][MAX_NR_ZONES];
+ 	/* the exponential moving average of refaulted */
+ 	unsigned long avg_refaulted[ANON_AND_FILE][MAX_NR_TIERS];
+ 	/* the exponential moving average of evicted+protected */
+@@ -438,6 +438,8 @@ struct lru_gen_mm_walk {
+ 	unsigned long max_seq;
+ 	/* the next address within an mm to scan */
+ 	unsigned long next_addr;
++	/* Unused -- for ABI compatibility */
++	unsigned long bitmap[BITS_TO_LONGS(MIN_LRU_BATCH)];
+ 	/* to batch promoted pages */
+ 	int nr_pages[MAX_NR_GENS][ANON_AND_FILE][MAX_NR_ZONES];
+ 	/* to batch the mm stats */
+@@ -445,7 +447,7 @@ struct lru_gen_mm_walk {
+ 	/* total batched items */
+ 	int batched;
+ 	bool can_swap;
+-	bool force_scan;
++	bool full_scan;
+ };
+ 
+ void lru_gen_init_lruvec(struct lruvec *lruvec);
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index f456e5b8f..3c215e0f4 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -3017,12 +3017,12 @@ static bool should_skip_mm(struct mm_struct *mm, struct lru_gen_mm_walk *walk)
+ 	int type;
+ 	unsigned long size = 0;
+ 	struct pglist_data *pgdat = lruvec_pgdat(walk->lruvec);
+-	int key = pgdat->node_id % BITS_PER_TYPE(mm->lru_gen.bitmap);
++	int key = pgdat->node_id;
+ 
+-	if (!walk->force_scan && !test_bit(key, &mm->lru_gen.bitmap))
++	if (!walk->full_scan && !node_isset(key, mm->lru_gen.nodes))
+ 		return true;
+ 
+-	clear_bit(key, &mm->lru_gen.bitmap);
++	node_clear(key, mm->lru_gen.nodes);
+ 
+ 	for (type = !walk->can_swap; type < ANON_AND_FILE; type++) {
+ 		size += type ? get_mm_counter(mm, MM_FILEPAGES) :
+@@ -3084,7 +3084,7 @@ static bool iterate_mm_list(struct lruvec *lruvec, struct lru_gen_mm_walk *walk,
+ 		/* force scan for those added after the last iteration */
+ 		if (!mm_state->tail || mm_state->tail == &mm->lru_gen.list) {
+ 			mm_state->tail = mm_state->head;
+-			walk->force_scan = true;
++			walk->full_scan = true;
+ 		}
+ 
+ 		if (should_skip_mm(mm, walk))
+@@ -3698,7 +3698,7 @@ static void walk_pmd_range(pud_t *pud, unsigned long start, unsigned long end,
+ 			walk_pmd_range_locked(pud, addr, vma, args, bitmap, &pos);
+ 		}
+ #endif
+-		if (!walk->force_scan && !test_bloom_filter(walk->lruvec, walk->max_seq, pmd + i))
++		if (!walk->full_scan && !test_bloom_filter(walk->lruvec, walk->max_seq, pmd + i))
+ 			continue;
+ 
+ 		walk->mm_stats[MM_NONLEAF_FOUND]++;
+@@ -3845,7 +3845,7 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, bool can_swap)
+ 	if (type == LRU_GEN_ANON && !can_swap)
+ 		goto done;
+ 
+-	/* prevent cold/hot inversion if force_scan is true */
++	/* prevent cold/hot inversion if full_scan is true */
+ 	for (zone = 0; zone < MAX_NR_ZONES; zone++) {
+ 		struct list_head *head = &lrugen->lists[old_gen][type][zone];
+ 
+@@ -3914,7 +3914,7 @@ static bool try_to_inc_min_seq(struct lruvec *lruvec, bool can_swap)
+ 	return success;
+ }
+ 
+-static void inc_max_seq(struct lruvec *lruvec, bool can_swap, bool force_scan)
++static void inc_max_seq(struct lruvec *lruvec, bool can_swap, bool full_scan)
+ {
+ 	int prev, next;
+ 	int type, zone;
+@@ -3929,7 +3929,7 @@ static void inc_max_seq(struct lruvec *lruvec, bool can_swap, bool force_scan)
+ 		if (get_nr_gens(lruvec, type) != MAX_NR_GENS)
+ 			continue;
+ 
+-		VM_WARN_ON_ONCE(!force_scan && (type == LRU_GEN_FILE || can_swap));
++		VM_WARN_ON_ONCE(!full_scan && (type == LRU_GEN_FILE || can_swap));
+ 
+ 		while (!inc_min_seq(lruvec, type, can_swap)) {
+ 			spin_unlock_irq(&pgdat->lru_lock);
+@@ -3972,7 +3972,7 @@ static void inc_max_seq(struct lruvec *lruvec, bool can_swap, bool force_scan)
+ }
+ 
+ static bool try_to_inc_max_seq(struct lruvec *lruvec, unsigned long max_seq,
+-			       struct scan_control *sc, bool can_swap, bool force_scan)
++			       struct scan_control *sc, bool can_swap, bool full_scan)
+ {
+ 	bool success;
+ 	struct lru_gen_mm_walk *walk;
+@@ -3993,7 +3993,7 @@ static bool try_to_inc_max_seq(struct lruvec *lruvec, unsigned long max_seq,
+ 	 * handful of PTEs. Spreading the work out over a period of time usually
+ 	 * is less efficient, but it avoids bursty page faults.
+ 	 */
+-	if (!force_scan && !(arch_has_hw_pte_young() && get_cap(LRU_GEN_MM_WALK))) {
++	if (!full_scan && !(arch_has_hw_pte_young() && get_cap(LRU_GEN_MM_WALK))) {
+ 		success = iterate_mm_list_nowalk(lruvec, max_seq);
+ 		goto done;
+ 	}
+@@ -4007,7 +4007,7 @@ static bool try_to_inc_max_seq(struct lruvec *lruvec, unsigned long max_seq,
+ 	walk->lruvec = lruvec;
+ 	walk->max_seq = max_seq;
+ 	walk->can_swap = can_swap;
+-	walk->force_scan = force_scan;
++	walk->full_scan = full_scan;
+ 
+ 	do {
+ 		success = iterate_mm_list(lruvec, walk, &mm);
+@@ -4027,7 +4027,7 @@ static bool try_to_inc_max_seq(struct lruvec *lruvec, unsigned long max_seq,
+ 
+ 	VM_WARN_ON_ONCE(max_seq != READ_ONCE(lrugen->max_seq));
+ 
+-	inc_max_seq(lruvec, can_swap, force_scan);
++	inc_max_seq(lruvec, can_swap, full_scan);
+ 	/* either this sees any waiters or they will see updated max_seq */
+ 	if (wq_has_sleeper(&lruvec->mm_state.wait))
+ 		wake_up_all(&lruvec->mm_state.wait);
+@@ -4054,7 +4054,8 @@ static bool should_run_aging(struct lruvec *lruvec, unsigned long max_seq, unsig
+ 			gen = lru_gen_from_seq(seq);
+ 
+ 			for (zone = 0; zone < MAX_NR_ZONES; zone++)
+-				size += max(READ_ONCE(lrugen->nr_pages[gen][type][zone]), 0L);
++				size += max_t(long, READ_ONCE(lrugen->nr_pages[gen][type][zone]),
++						0);
+ 
+ 			total += size;
+ 			if (seq == max_seq)
+@@ -5167,7 +5168,8 @@ static int lru_gen_seq_show(struct seq_file *m, void *v)
+ 			char mark = full && seq < min_seq[type] ? 'x' : ' ';
+ 
+ 			for (zone = 0; zone < MAX_NR_ZONES; zone++)
+-				size += max(READ_ONCE(lrugen->nr_pages[gen][type][zone]), 0L);
++				size += max_t(long, READ_ONCE(lrugen->nr_pages[gen][type][zone]),
++						0);
+ 
+ 			seq_printf(m, " %10lu%c", size, mark);
+ 		}
+@@ -5189,7 +5191,7 @@ static const struct seq_operations lru_gen_seq_ops = {
+ };
+ 
+ static int run_aging(struct lruvec *lruvec, unsigned long seq, struct scan_control *sc,
+-		     bool can_swap, bool force_scan)
++		     bool can_swap, bool full_scan)
+ {
+ 	DEFINE_MAX_SEQ(lruvec);
+ 	DEFINE_MIN_SEQ(lruvec);
+@@ -5200,10 +5202,10 @@ static int run_aging(struct lruvec *lruvec, unsigned long seq, struct scan_contr
+ 	if (seq > max_seq)
+ 		return -EINVAL;
+ 
+-	if (!force_scan && min_seq[!can_swap] + MAX_NR_GENS - 1 <= max_seq)
++	if (!full_scan && min_seq[!can_swap] + MAX_NR_GENS - 1 <= max_seq)
+ 		return -ERANGE;
+ 
+-	try_to_inc_max_seq(lruvec, max_seq, sc, can_swap, force_scan);
++	try_to_inc_max_seq(lruvec, max_seq, sc, can_swap, full_scan);
+ 
+ 	return 0;
+ }

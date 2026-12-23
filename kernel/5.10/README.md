@@ -105,6 +105,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0060, 0061 | USB host: the extcon waits for the charger driver and reads its type at probe; dual role again |
 | 0062 | SMI clocks go off and on around system sleep, as upstream: sleep gated them while still counted on, and the camera domain could not power off |
 | 0063 | i2c2/3/4/6 get multi-channel mode back on resume, as 4.19; the camera sensor and NFC stopped answering after deep sleep |
+| 0064–0103 | Multi-gen LRU, as 4.19: Google's android13-5.10 backport with its fixes and upstream prerequisites, each `cherry picked from` there; conflicts with the android12-5.10 vendor hooks and MediaTek changes are noted in the commit |
+| 0104 | Multi-gen LRU on at boot, as 4.19 |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -177,5 +179,5 @@ and falls back after two; reset it after testing.
 - Idle: SODI, SODI3 and deep idle are never entered (blocked by clocks); `mcdi` is not loaded at boot.
 - GPS loads without a fix yet; the always-on display is not ported.
 - `emimpu` fails its probe (no `dram_start`); 4.19 ran without an EMI MPU, so nothing depends on it.
-- Not carried: MGLRU, `nvrom_write`; about 300 flagged Mudita files are unread.
+- Not carried: `nvrom_write`; about 300 flagged Mudita files are unread.
 - `init.project.rc` loads the 4.19 vendor modules by name; 5.10 rejects them.

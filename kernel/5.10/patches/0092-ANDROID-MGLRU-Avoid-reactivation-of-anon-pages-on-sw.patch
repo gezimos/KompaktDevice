@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kalesh Singh <kaleshsingh@google.com>
+Date: Mon, 3 Apr 2023 15:28:17 -0700
+Subject: [PATCH] ANDROID: MGLRU: Avoid reactivation of anon pages on swap full
+
+Avoid anon reclaim if swapping full since this reactivates the
+pages.
+
+Bug: 261619133
+Bug: 276521916
+Change-Id: Ia3af7fe8d5b29405830a812e73f95d11a0f8ee3a
+Signed-off-by: Kalesh Singh <kaleshsingh@google.com>
+(cherry picked from commit f96eed0e7bf345294001af45e791152c2cc6eb84)
+---
+ mm/vmscan.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index a47892c84..9e7bdf571 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -2758,6 +2758,9 @@ static int get_swappiness(struct lruvec *lruvec, struct scan_control *sc)
+ {
+ 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
+ 
++	if (mem_cgroup_get_nr_swap_pages(memcg) <= 0)
++		return 0;
++
+ 	return mem_cgroup_swappiness(memcg);
+ }
+ 

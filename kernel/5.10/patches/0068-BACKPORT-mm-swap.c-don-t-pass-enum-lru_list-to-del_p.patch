@@ -1,0 +1,241 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yu Zhao <yuzhao@google.com>
+Date: Wed, 24 Feb 2021 12:08:25 -0800
+Subject: [PATCH] BACKPORT: mm/swap.c: don't pass "enum lru_list" to
+ del_page_from_lru_list()
+
+The parameter is redundant in the sense that it can be potentially
+extracted from the "struct page" parameter by page_lru(). We need to
+make sure that existing PageActive() or PageUnevictable() remains
+until the function returns. A few places don't conform, and simple
+reordering fixes them.
+
+This patch may have left page_off_lru() seemingly odd, and we'll take
+care of it in the next patch.
+
+Link: https://lore.kernel.org/linux-mm/20201207220949.830352-6-yuzhao@google.com/
+Link: https://lkml.kernel.org/r/20210122220600.906146-6-yuzhao@google.com
+Signed-off-by: Yu Zhao <yuzhao@google.com>
+Cc: Alex Shi <alex.shi@linux.alibaba.com>
+Cc: Hugh Dickins <hughd@google.com>
+Cc: Johannes Weiner <hannes@cmpxchg.org>
+Cc: Matthew Wilcox <willy@infradead.org>
+Cc: Michal Hocko <mhocko@kernel.org>
+Cc: Roman Gushchin <guro@fb.com>
+Cc: Vladimir Davydov <vdavydov.dev@gmail.com>
+Cc: Vlastimil Babka <vbabka@suse.cz>
+Signed-off-by: Andrew Morton <akpm@linux-foundation.org>
+Signed-off-by: Linus Torvalds <torvalds@linux-foundation.org>
+(cherry picked from commit 46ae6b2cc2a47904a368d238425531ea91f3a2a5)
+Bug: 227651406
+Signed-off-by: Kalesh Singh <kaleshsingh@google.com>
+Change-Id: I1e14dcbf4111b39cf155ed3512423448865eb324
+(cherry picked from commit 552f416558737ff048804d252a9727df28a81c14)
+[ Kompakt: the del_page_from_lru_list vendor hook looks the list up itself ]
+---
+ include/linux/mm_inline.h |  7 ++++---
+ mm/compaction.c           |  2 +-
+ mm/mlock.c                |  2 +-
+ mm/swap.c                 | 31 +++++++++++--------------------
+ mm/vmscan.c               |  9 +++------
+ 5 files changed, 20 insertions(+), 31 deletions(-)
+
+diff --git a/include/linux/mm_inline.h b/include/linux/mm_inline.h
+index 50b8e3c79..a52f1dce2 100644
+--- a/include/linux/mm_inline.h
++++ b/include/linux/mm_inline.h
+@@ -138,11 +138,12 @@ static __always_inline void add_page_to_lru_list_tail(struct page *page,
+ }
+ 
+ static __always_inline void del_page_from_lru_list(struct page *page,
+-				struct lruvec *lruvec, enum lru_list lru)
++				struct lruvec *lruvec)
+ {
+-	trace_android_vh_del_page_from_lrulist(page, false, lru);
++	trace_android_vh_del_page_from_lrulist(page, false, page_lru(page));
+ 	list_del(&page->lru);
+-	update_lru_size(lruvec, lru, page_zonenum(page), -thp_nr_pages(page));
++	update_lru_size(lruvec, page_lru(page), page_zonenum(page),
++			-thp_nr_pages(page));
+ }
+ 
+ #endif
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 9a88dbd21..5ff2099ee 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -1039,7 +1039,7 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
+ 			low_pfn += compound_nr(page) - 1;
+ 
+ 		/* Successfully isolated */
+-		del_page_from_lru_list(page, lruvec, page_lru(page));
++		del_page_from_lru_list(page, lruvec);
+ 		mod_node_page_state(page_pgdat(page),
+ 				NR_ISOLATED_ANON + page_is_file_lru(page),
+ 				thp_nr_pages(page));
+diff --git a/mm/mlock.c b/mm/mlock.c
+index 797886ab7..ef3f0794b 100644
+--- a/mm/mlock.c
++++ b/mm/mlock.c
+@@ -120,7 +120,7 @@ static bool __munlock_isolate_lru_page(struct page *page, bool getpage)
+ 		if (getpage)
+ 			get_page(page);
+ 		ClearPageLRU(page);
+-		del_page_from_lru_list(page, lruvec, page_lru(page));
++		del_page_from_lru_list(page, lruvec);
+ 		return true;
+ 	}
+ 
+diff --git a/mm/swap.c b/mm/swap.c
+index 4affb387d..652041b17 100644
+--- a/mm/swap.c
++++ b/mm/swap.c
+@@ -89,7 +89,8 @@ static void __page_cache_release(struct page *page)
+ 		lruvec = mem_cgroup_page_lruvec(page, pgdat);
+ 		VM_BUG_ON_PAGE(!PageLRU(page), page);
+ 		__ClearPageLRU(page);
+-		del_page_from_lru_list(page, lruvec, page_off_lru(page));
++		del_page_from_lru_list(page, lruvec);
++		page_off_lru(page);
+ 		spin_unlock_irqrestore(&pgdat->lru_lock, flags);
+ 	}
+ 	__ClearPageWaiters(page);
+@@ -240,7 +241,7 @@ static void pagevec_move_tail_fn(struct page *page, struct lruvec *lruvec,
+ 	int *pgmoved = arg;
+ 
+ 	if (PageLRU(page) && !PageUnevictable(page)) {
+-		del_page_from_lru_list(page, lruvec, page_lru(page));
++		del_page_from_lru_list(page, lruvec);
+ 		ClearPageActive(page);
+ 		add_page_to_lru_list_tail(page, lruvec);
+ 		(*pgmoved) += thp_nr_pages(page);
+@@ -333,10 +334,9 @@ static void __activate_page(struct page *page, struct lruvec *lruvec,
+ 			    void *arg)
+ {
+ 	if (PageLRU(page) && !PageActive(page) && !PageUnevictable(page)) {
+-		int lru = page_lru_base_type(page);
+ 		int nr_pages = thp_nr_pages(page);
+ 
+-		del_page_from_lru_list(page, lruvec, lru);
++		del_page_from_lru_list(page, lruvec);
+ 		SetPageActive(page);
+ 		add_page_to_lru_list(page, lruvec);
+ 		trace_mm_lru_activate(page);
+@@ -542,8 +542,7 @@ void __lru_cache_add_inactive_or_unevictable(struct page *page,
+ static void lru_deactivate_file_fn(struct page *page, struct lruvec *lruvec,
+ 			      void *arg)
+ {
+-	int lru;
+-	bool active;
++	bool active = PageActive(page);
+ 	int nr_pages = thp_nr_pages(page);
+ 
+ 	if (!PageLRU(page))
+@@ -556,10 +555,7 @@ static void lru_deactivate_file_fn(struct page *page, struct lruvec *lruvec,
+ 	if (page_mapped(page))
+ 		return;
+ 
+-	active = PageActive(page);
+-	lru = page_lru_base_type(page);
+-
+-	del_page_from_lru_list(page, lruvec, lru + active);
++	del_page_from_lru_list(page, lruvec);
+ 	ClearPageActive(page);
+ 	ClearPageReferenced(page);
+ 
+@@ -591,10 +587,9 @@ static void lru_deactivate_fn(struct page *page, struct lruvec *lruvec,
+ 			    void *arg)
+ {
+ 	if (PageLRU(page) && PageActive(page) && !PageUnevictable(page)) {
+-		int lru = page_lru_base_type(page);
+ 		int nr_pages = thp_nr_pages(page);
+ 
+-		del_page_from_lru_list(page, lruvec, lru + LRU_ACTIVE);
++		del_page_from_lru_list(page, lruvec);
+ 		ClearPageActive(page);
+ 		ClearPageReferenced(page);
+ 		add_page_to_lru_list(page, lruvec);
+@@ -610,11 +605,9 @@ static void lru_lazyfree_fn(struct page *page, struct lruvec *lruvec,
+ {
+ 	if (PageLRU(page) && PageAnon(page) && PageSwapBacked(page) &&
+ 	    !PageSwapCache(page) && !PageUnevictable(page)) {
+-		bool active = PageActive(page);
+ 		int nr_pages = thp_nr_pages(page);
+ 
+-		del_page_from_lru_list(page, lruvec,
+-				       LRU_INACTIVE_ANON + active);
++		del_page_from_lru_list(page, lruvec);
+ 		ClearPageActive(page);
+ 		ClearPageReferenced(page);
+ 		/*
+@@ -638,10 +631,7 @@ static void lru_lazyfree_movetail_fn(struct page *page, struct lruvec *lruvec,
+ 
+ 	if (PageLRU(page) && !PageUnevictable(page) && PageSwapBacked(page) &&
+ 		!PageSwapCache(page)) {
+-		bool active = PageActive(page);
+-
+-		del_page_from_lru_list(page, lruvec,
+-				       LRU_INACTIVE_ANON + active);
++		del_page_from_lru_list(page, lruvec);
+ 		ClearPageActive(page);
+ 		ClearPageReferenced(page);
+ 		if (add_to_tail && *add_to_tail)
+@@ -1067,7 +1057,8 @@ void release_pages(struct page **pages, int nr)
+ 			lruvec = mem_cgroup_page_lruvec(page, locked_pgdat);
+ 			VM_BUG_ON_PAGE(!PageLRU(page), page);
+ 			__ClearPageLRU(page);
+-			del_page_from_lru_list(page, lruvec, page_off_lru(page));
++			del_page_from_lru_list(page, lruvec);
++			page_off_lru(page);
+ 		}
+ 
+ 		__ClearPageWaiters(page);
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 69d22f859..04e906fcc 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -1848,10 +1848,9 @@ int isolate_lru_page(struct page *page)
+ 		spin_lock_irq(&pgdat->lru_lock);
+ 		lruvec = mem_cgroup_page_lruvec(page, pgdat);
+ 		if (PageLRU(page)) {
+-			int lru = page_lru(page);
+ 			get_page(page);
+ 			ClearPageLRU(page);
+-			del_page_from_lru_list(page, lruvec, lru);
++			del_page_from_lru_list(page, lruvec);
+ 			ret = 0;
+ 		}
+ 		spin_unlock_irq(&pgdat->lru_lock);
+@@ -1923,7 +1922,6 @@ static unsigned noinline_for_stack move_pages_to_lru(struct lruvec *lruvec,
+ 	int nr_pages, nr_moved = 0;
+ 	LIST_HEAD(pages_to_free);
+ 	struct page *page;
+-	enum lru_list lru;
+ 
+ 	while (!list_empty(list)) {
+ 		page = lru_to_page(list);
+@@ -1938,13 +1936,12 @@ static unsigned noinline_for_stack move_pages_to_lru(struct lruvec *lruvec,
+ 		lruvec = mem_cgroup_page_lruvec(page, pgdat);
+ 
+ 		SetPageLRU(page);
+-		lru = page_lru(page);
+ 		add_page_to_lru_list(page, lruvec);
+ 
+ 		if (put_page_testzero(page)) {
+ 			__ClearPageLRU(page);
++			del_page_from_lru_list(page, lruvec);
+ 			__ClearPageActive(page);
+-			del_page_from_lru_list(page, lruvec, lru);
+ 
+ 			if (unlikely(PageCompound(page))) {
+ 				spin_unlock_irq(&pgdat->lru_lock);
+@@ -4547,8 +4544,8 @@ void check_move_unevictable_pages(struct pagevec *pvec)
+ 
+ 		if (page_evictable(page)) {
+ 			VM_BUG_ON_PAGE(PageActive(page), page);
++			del_page_from_lru_list(page, lruvec);
+ 			ClearPageUnevictable(page);
+-			del_page_from_lru_list(page, lruvec, LRU_UNEVICTABLE);
+ 			add_page_to_lru_list(page, lruvec);
+ 			pgrescued += nr_pages;
+ 		}
