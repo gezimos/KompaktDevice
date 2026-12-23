@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 10:37:27 -0800
+Subject: [PATCH] arm64: dts: mt6761: hardware RNG under the 5.10 driver's name
+
+sec-rng, which replaces 4.19's mt67xx-rng with the same SMC, matches
+arm,sec-rng, as MT6765 and MT6768 have it.
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index eb2310a8e..d9322ddc0 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -1548,7 +1548,7 @@ devapc@10207000 {
+ 	};
+ 
+ 	hwrng: hwrng {
+-		compatible = "mediatek,mt67xx-rng";
++		compatible = "arm,sec-rng";
+ 		methods = "smc";
+ 		method-fid = /bits/ 16 <0x26a>;
+ 		quality = /bits/ 16 <900>;

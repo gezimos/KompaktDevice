@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 11:03:57 -0800
+Subject: [PATCH] memory: mtk-emimpu: take the DRAM range from memblock, as
+ 4.19
+
+Newer bootloaders pass dram_start, dram_end and ctrl_intf; this phone's
+does not, so the probe failed, the AP region (all of DRAM) was never
+locked and the SCP and SSPM regions never set: 4.19's legacy driver did
+all three, with the same permissions. Also drops a duplicated read.
+---
+ drivers/memory/mediatek/emimpu.c | 37 +++++++++++---------------------
+ 1 file changed, 12 insertions(+), 25 deletions(-)
+
+diff --git a/drivers/memory/mediatek/emimpu.c b/drivers/memory/mediatek/emimpu.c
+index 39af7b8c6..470fbbada 100644
+--- a/drivers/memory/mediatek/emimpu.c
++++ b/drivers/memory/mediatek/emimpu.c
+@@ -19,6 +19,7 @@
+ #include <linux/arm-smccc.h>
+ #include <linux/soc/mediatek/mtk_sip_svc.h>
+ #include <linux/list.h>
++#include <linux/memblock.h>
+ #include <linux/spinlock.h>
+ #include <mt-plat/aee.h>
+ #include <soc/mediatek/emi.h>
+@@ -908,33 +909,19 @@ static int emimpu_probe(struct platform_device *pdev)
+ 		return -EINVAL;
+ 	}
+ 
+-	ret = of_property_read_u64(emimpu_node,
+-		"dram_start", &(emimpu_dev_ptr->dram_start));
+-	if (ret) {
+-		pr_info("%s: get dram_start fail\n", __func__);
+-		return -EINVAL;
+-	}
+-
+-	ret = of_property_read_u64(emimpu_node,
+-		"dram_start", &(emimpu_dev_ptr->dram_start));
+-	if (ret) {
+-		pr_info("%s: get dram_start fail\n", __func__);
+-		return -EINVAL;
+-	}
++	/* newer bootloaders pass these; older ones do not: the DRAM range from memblock, as 4.19 */
++	if (of_property_read_u64(emimpu_node,
++		"dram_start", &(emimpu_dev_ptr->dram_start)))
++		emimpu_dev_ptr->dram_start = memblock_start_of_DRAM();
+ 
+-	ret = of_property_read_u64(emimpu_node,
+-		"dram_end", &(emimpu_dev_ptr->dram_end));
+-	if (ret) {
+-		pr_info("%s: get dram_end fail\n", __func__);
+-		return -EINVAL;
+-	}
++	if (of_property_read_u64(emimpu_node,
++		"dram_end", &(emimpu_dev_ptr->dram_end)))
++		emimpu_dev_ptr->dram_end = memblock_end_of_DRAM() - 1;
+ 
+-	ret = of_property_read_u32(emimpu_node,
+-		"ctrl_intf", &(emimpu_dev_ptr->ctrl_intf));
+-	if (ret) {
+-		pr_info("%s: get ctrl_intf fail\n", __func__);
+-		return -EINVAL;
+-	}
++	/* the debug command interface stays off */
++	if (of_property_read_u32(emimpu_node,
++		"ctrl_intf", &(emimpu_dev_ptr->ctrl_intf)))
++		emimpu_dev_ptr->ctrl_intf = 0;
+ 
+ 	pr_info("%s: %s(%d),%s(%d),%s(%d),%s(%llx),%s(%llx),%s(%d)\n",
+ 		__func__,

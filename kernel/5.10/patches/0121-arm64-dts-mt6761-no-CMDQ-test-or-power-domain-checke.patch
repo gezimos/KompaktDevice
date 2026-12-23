@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 10:58:01 -0800
+Subject: [PATCH] arm64: dts: mt6761: no CMDQ test or power-domain checker, as
+ 4.19
+
+Built in, the CMDQ test driver takes the GCE's resources before the GCE
+mailbox probes, so MDP never initializes and its resume notifier oopses;
+the power-domain checker fails system suspend. 4.19 has neither.
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 18 ------------------
+ 1 file changed, 18 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 5d74b2ee7..b624b6cba 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -1026,10 +1026,6 @@ clkchk {
+ 		compatible = "mediatek,mt6761-clkchk";
+ 	};
+ 
+-	pdchk {
+-		compatible = "mediatek,mt6761-pdchk";
+-	};
+-
+ 	clocks {
+ 		clk26m: clk26m {
+ 			compatible = "fixed-clock";
+@@ -2065,20 +2061,6 @@ gce_mbox: gce_mbox@10238000 {
+ 		cpr-not-support-cookie;
+ 	};
+ 
+-	cmdq-test {
+-		compatible = "mediatek,cmdq-test";
+-		mediatek,gce = <&gce_mbox>;
+-		mmsys_config = <&mmsys_config>;
+-		mediatek,gce-subsys = <99>, <SUBSYS_1400XXXX>;
+-/*
+-		mboxes = <&gce_mbox 11 0 CMDQ_THR_PRIO_1>,
+-			<&gce_mbox 12 CMDQ_NO_TIMEOUT CMDQ_THR_PRIO_1>,
+-			<&gce_mbox_sec 10 0 CMDQ_THR_PRIO_1>;
+-*/
+-		token_user0 = /bits/ 16 <CMDQ_SYNC_TOKEN_USER_0>;
+-		token_gpr_set4 = /bits/ 16 <CMDQ_SYNC_TOKEN_GPR_SET_4>;
+-	};
+-
+ 	gce_mbox_svp: gce_mbox_svp@10238000 {
+ 		compatible = "mediatek,mailbox-gce-sec";
+ 		reg = <0 0x10238000 0 0x4000>;

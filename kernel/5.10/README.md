@@ -114,6 +114,15 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0111–0114 | zram; keys, LEDs and flash; DCM, cpuidle, power status and PMIC efuse; CCMNI, RPS, conn_md and BTIF: built in, as 4.19 |
 | 0115 | MDP allocates its engine callback table at init: built in, engines register before the CMDQ device probes |
 | 0116 | The rest of the in-tree drivers built in, as 4.19, as one group since they link to each other; headset detection too, which 4.19 kept a module, because the 5.10 codec calls it |
+| 0117 | Watchdog interrupt gets a trigger type (level high, as MT6768): IRQ_TYPE_NONE tripped the GIC's boot warning |
+| 0118, 0119 | Hardware RNG under the 5.10 driver's name (`arm,sec-rng`, as MT6765/MT6768), built in as 4.19 |
+| 0120 | The display pipeline stays off because there is no DSI panel (0027's message gave the IOMMU oops as the reason) |
+| 0121 | No CMDQ test node or power-domain checker, as 4.19: built in, the test driver kept MDP from initializing (its resume notifier oopsed) and the checker failed suspend |
+| 0122 | EMI MPU takes the DRAM range from memblock, as 4.19: this LK does not pass it, so the AP, SCP and SSPM regions were never protected |
+| 0123 | DVFSRC helper checks the perf path it just got (MediaTek checked the HRT path) |
+| 0124 | Touch virtual keys listed without snprintf copying the buffer into itself: the list was the first key repeated |
+| 0125 | MUSB VBUS supply is optional: the dummy was disabled unbalanced at init; extcon drives the OTG VBUS |
+| 0126 | MMC debug registers once when the eMMC and SD hosts probe in parallel |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -184,6 +193,9 @@ and falls back after two; reset it after testing.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint needs `CONFIG_MICROTRUST_TEE_K_IOCTL` and a runtime switch not yet committed, and is
   enabled by hand after each boot.
+- Known warnings at boot: `/proc/mtk_usb` is created by both the PHY and MUSB drivers; `MAINAF` registers twice
+  (a static device and the DT node). Both are MediaTek's and were there before.
+- The EMI interconnect provider (`INTERCONNECT_MTK_EMI`) is not loaded, so DVFSRC bandwidth requests go nowhere.
 - Idle: SODI is entered now that unused clocks go off at boot; SODI3 and deep idle are not. MediaTek's 5.10 DT
   gives every idle state a 3,000,000,000 us entry latency (4.19: 600 to 800 us).
 - GPS loads without a fix yet; the always-on display is not ported.
