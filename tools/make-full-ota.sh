@@ -71,8 +71,14 @@ debugfs -R "dump /etc/build.prop $T/PRODUCT/etc/build.prop" "$PRODUCT" 2>/dev/nu
 for f in $T/SYSTEM/build.prop $T/VENDOR/build.prop $T/PRODUCT/etc/build.prop; do
   test -s $f || { echo "no build.prop at $f" >&2; exit 1; }
 done
-FP=$(grep "^ro.build.fingerprint=" $T/SYSTEM/build.prop | cut -d= -f2-)
-INC=$(grep "^ro.build.version.incremental=" $T/SYSTEM/build.prop | cut -d= -f2-)
+# Android 17 writes only the ro.system.build.* forms; init derives the rest at boot.
+sysprop() {
+  local v; v=$(grep "^ro\.build\.$1=" $T/SYSTEM/build.prop | head -1 | cut -d= -f2-) || true
+  [ -n "$v" ] || v=$(grep "^ro\.system\.build\.$1=" $T/SYSTEM/build.prop | head -1 | cut -d= -f2-) || true
+  echo "$v"
+}
+FP=$(sysprop fingerprint); INC=$(sysprop version.incremental)
+[ -n "$FP" ] && [ -n "$INC" ] || { echo "no fingerprint or incremental in the system build.prop" >&2; exit 1; }
 NOW=$(date +%s)
 # recovery checks the device name; the date must not read as a downgrade;
 # treble off skips a VINTF check this hand-made set cannot pass

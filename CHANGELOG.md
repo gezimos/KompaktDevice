@@ -4,7 +4,7 @@ The boot image (kernel and LineageOS recovery) and the vendor images. Each
 KompaktOS release ships these inside its full update package; the recovery
 image is also released here on its own.
 
-## 1.4 (unreleased)
+## 1.4 (2026-12-24)
 
 Boot 304, vendor 369 for Global and 369-usa for USA.
 
