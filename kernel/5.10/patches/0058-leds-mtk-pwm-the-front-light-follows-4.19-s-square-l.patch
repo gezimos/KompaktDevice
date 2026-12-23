@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:42:10 -0800
+Subject: [PATCH] leds: mtk-pwm: the front light follows 4.19's square law
+
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts |  2 +-
+ drivers/leds/leds-mtk-pwm.c             | 17 +++++++----------
+ 2 files changed, 8 insertions(+), 11 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 9e026d241..3f171d34a 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -4292,7 +4292,7 @@ backlight {
+ 		pwms = <&disp_pwm 0 131072>;
+ 		pwm-names = "lcd-backlight";
+ 		max-hw-brightness = <255>;
+-		kompakt,duty-per-level = <8>;	/* of 4096: 2032 at level 255, stock's top */
++		kompakt,max-duty = <2040>;	/* of 4096 at level 255, stock's top */
+ 		pwm_config = <0 3 0 0 0>;
+ 	};
+ };
+diff --git a/drivers/leds/leds-mtk-pwm.c b/drivers/leds/leds-mtk-pwm.c
+index 72cec2ad3..0bc3e2e61 100644
+--- a/drivers/leds/leds-mtk-pwm.c
++++ b/drivers/leds/leds-mtk-pwm.c
+@@ -28,7 +28,7 @@ struct led_pwm_data {
+ 	struct pwm_device	*pwm;
+ 	struct pwm_state	pwmstate;
+ 	unsigned int		active_low;
+-	u32			duty_per_level;
++	u32			max_duty;
+ };
+ 
+ struct mt_leds_pwm {
+@@ -52,13 +52,11 @@ static int led_pwm_set(struct mt_led_data *mdev,
+ 	unsigned int max = mdev->conf.max_hw_brightness;
+ 	unsigned long long duty = led_dat->pwmstate.period;
+ 	printk("%s enter\n", __func__);
+-	if (led_dat->duty_per_level) {
+-		/*
+-		 * Kompakt: a straight line, each level adds the same light so every one
+-		 * from 2 up is a step. Level 1 keeps a duty of 1, which shows no light.
+-		 */
+-		u64 fine = brightness > 1 ?
+-			   (u64)(min_t(int, brightness, max) - 1) * led_dat->duty_per_level : brightness;
++	if (led_dat->max_duty) {
++		/* Kompakt: 4.19's square law, max_duty of 4096 at the top level and at least 1 */
++		u64 b = clamp(brightness, 0, (int)max);
++		u64 fine = b ? max_t(u64, 1, DIV_ROUND_CLOSEST_ULL(b * b * led_dat->max_duty,
++								     (u64)max * max)) : 0;
+ 
+ 		duty *= fine;
+ 		do_div(duty, 4096);
+@@ -96,8 +94,7 @@ static int led_pwm_add(struct device *dev, struct mt_leds_pwm *priv,
+ 	}
+ 
+ 	pwm_init_state(led_dat->pwm, &led_dat->pwmstate);
+-	fwnode_property_read_u32(fwnode, "kompakt,duty-per-level",
+-				 &led_dat->duty_per_level);
++	fwnode_property_read_u32(fwnode, "kompakt,max-duty", &led_dat->max_duty);
+ 
+ 	ret = mt_leds_classdev_register(dev, &led_dat->m_led);
+ 	if (ret < 0) {

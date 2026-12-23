@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:42:09 -0800
+Subject: [PATCH] pwm: mtk-disp: the front light runs 4.19's 4096-cycle period
+
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 4 ++--
+ drivers/pwm/pwm-mtk-disp.c              | 3 ++-
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 2dd0ae92d..9e026d241 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -4288,8 +4288,8 @@ &mtk_leds {
+ 	compatible = "mediatek,pwm-leds";
+ 	backlight {
+ 		led_mode = <5>;
+-		/* 4096 cycles at 26 MHz (4.19: 1024 at div 3), a 12-bit period at 6.35 kHz. The 26 MHz is assumed: check clk_get_rate of the PWM clock at the first boot. */
+-		pwms = <&disp_pwm 0 157538>;
++		/* 4096 cycles of ULPOSC1_D8 (31.25 MHz) at divider 0, 7.63 kHz, as on 4.19 */
++		pwms = <&disp_pwm 0 131072>;
+ 		pwm-names = "lcd-backlight";
+ 		max-hw-brightness = <255>;
+ 		kompakt,duty-per-level = <8>;	/* of 4096: 2032 at level 255, stock's top */
+diff --git a/drivers/pwm/pwm-mtk-disp.c b/drivers/pwm/pwm-mtk-disp.c
+index 575a20999..e193b05f4 100644
+--- a/drivers/pwm/pwm-mtk-disp.c
++++ b/drivers/pwm/pwm-mtk-disp.c
+@@ -167,7 +167,8 @@ static int mtk_disp_pwm_config(struct pwm_chip *chip, struct pwm_device *pwm,
+ 	dev_dbg(mdp->chip.dev, "%s duty=%d period=%d\n", __func__, duty_ns, period_ns);
+ 
+ 	rate = clk_get_rate(mdp->clk_main);
+-	clk_div = div_u64(rate * period_ns, NSEC_PER_SEC) >>
++	/* The period field holds cycles - 1, so 4096 cycles still fit divider 0. */
++	clk_div = (div_u64(rate * period_ns, NSEC_PER_SEC) - 1) >>
+ 				PWM_PERIOD_BIT_WIDTH;
+ 
+ 	if (clk_div > PWM_CLKDIV_MAX) {
