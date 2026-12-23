@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 04:12:23 -0800
+Subject: [PATCH] soc: mediatek: dvfsrc: make the start driver its own option
+
+Where the DVFSRC helper starts it (MT6761, as 4.19), the start driver
+must not also run once it is built in.
+---
+ drivers/soc/mediatek/Kconfig  | 8 ++++++++
+ drivers/soc/mediatek/Makefile | 3 ++-
+ 2 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/mediatek/Kconfig b/drivers/soc/mediatek/Kconfig
+index a776fb6f3..85876340c 100644
+--- a/drivers/soc/mediatek/Kconfig
++++ b/drivers/soc/mediatek/Kconfig
+@@ -29,6 +29,14 @@ config MTK_DVFSRC
+ 	  system and turn into the decision of minimum Vcore voltage
+ 	  and minimum DRAM frequency to fulfill those requests.
+ 
++config MTK_DVFSRC_START
++	tristate "MediaTek DVFSRC start"
++	depends on MTK_DVFSRC
++	default MTK_DVFSRC
++	help
++	  Starts the DVFSRC once all its users have probed. Say no where the
++	  DVFSRC helper starts it instead.
++
+ 
+ config MTK_PMIC_WRAP
+ 	tristate "MediaTek PMIC Wrapper Support"
+diff --git a/drivers/soc/mediatek/Makefile b/drivers/soc/mediatek/Makefile
+index 0da4fa1c7..e1281eeb2 100644
+--- a/drivers/soc/mediatek/Makefile
++++ b/drivers/soc/mediatek/Makefile
+@@ -2,7 +2,8 @@
+ subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat/
+ ccflags-y += -I$(srctree)/drivers/misc/mediatek/cmdq/mailbox
+ obj-$(CONFIG_MTK_CMDQ) += mtk-cmdq-helper.o
+-obj-$(CONFIG_MTK_DVFSRC) += mtk-dvfsrc.o mtk-dvfsrc-start.o
++obj-$(CONFIG_MTK_DVFSRC) += mtk-dvfsrc.o
++obj-$(CONFIG_MTK_DVFSRC_START) += mtk-dvfsrc-start.o
+ obj-$(CONFIG_MTK_IPI) += mtk_tinysys_ipi.o
+ obj-$(CONFIG_MTK_MBOX) += mtk-mbox.o
+ obj-$(CONFIG_MTK_PMIC_WRAP) += mtk-pmic-wrap.o

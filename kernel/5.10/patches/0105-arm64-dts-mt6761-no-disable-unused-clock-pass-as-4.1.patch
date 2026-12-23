@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 04:08:32 -0800
+Subject: [PATCH] arm64: dts: mt6761: no disable-unused clock pass, as 4.19
+
+It switches off clocks only the secure world uses (dxcc, trng, dapc,
+spi0), which stalls the TEE once the clock drivers are built in.
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 18d3160f1..6e3b59330 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -4253,16 +4253,12 @@ sspm_rts_header:sspm-rts-header {
+ 		};
+ 	};
+ 
+-	disable_unused: disable_unused {
+-		compatible = "simple-bus";
+-	};
+ };
+ 
+ #include "mediatek/cust_mt6761_msdc.dtsi"
+ #include "mediatek/mt6357.dtsi"
+ #include "mediatek/bat_setting/mt6761_battery_prop.dtsi"
+ #include "mediatek/mt6370.dtsi"
+-#include "mediatek/mt6761-disable-unused.dtsi"
+ //#include "mediatek/mt6370_pd.dtsi"
+ 
+ &mddriver {

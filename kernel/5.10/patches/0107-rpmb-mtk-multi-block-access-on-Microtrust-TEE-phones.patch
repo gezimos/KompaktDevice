@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 04:16:28 -0800
+Subject: [PATCH] rpmb: mtk: multi-block access on Microtrust TEE phones, as
+ 4.19
+
+4.19 defines it for Microtrust in rpmb-mtk.h; without it, and without
+Trustonic's header, the driver only builds against Trustonic.
+---
+ drivers/char/rpmb/rpmb-mtk.h | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/char/rpmb/rpmb-mtk.h b/drivers/char/rpmb/rpmb-mtk.h
+index 1da0f4d88..24dd06f0a 100644
+--- a/drivers/char/rpmb/rpmb-mtk.h
++++ b/drivers/char/rpmb/rpmb-mtk.h
+@@ -6,6 +6,13 @@
+ #ifndef _MTK_RPMB_H_
+ #define _MTK_RPMB_H_
+ 
++/* Microtrust phones take the multi-block path, as 4.19; Trustonic ones get it from drrpmb_Api.h */
++#if IS_ENABLED(CONFIG_MICROTRUST_TEE_SUPPORT)
++#define RPMB_MULTI_BLOCK_ACCESS 1
++#define MAX_RPMB_TRANSFER_BLK (16U)
++#define MAX_RPMB_REQUEST_SIZE (512U*MAX_RPMB_TRANSFER_BLK) /* 8KB */
++#endif
++
+ /**********************************************************
+  * Function Declaration                                   *
+  **********************************************************/
