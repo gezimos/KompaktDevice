@@ -5,7 +5,7 @@
 #   try-boot.sh <build out dir> <backup dir> --restore    put the backed up boot_b and dtbo_b back
 #
 # The test image is the phone's own boot_b with the kernel, the dtb and the three e-ink modules in
-# its ramdisk replaced and the boot modules added; header and offsets stay Mudita's, and the command line
+# its ramdisk replaced; header and offsets stay Mudita's, and the command line
 # after LK's grows the pstore console (LK's values come first, ours win); CMDLINE_EXTRA is appended. Without --go it only
 # builds the image. Writes go through mtkclient in BROM (fastboot refuses them while the bootloader
 # is locked): with the phone off, hold Volume-Up and Volume-Down and plug in USB. Only boot_b and
@@ -16,14 +16,6 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(realpath "${1:?usage: try-boot.sh <build out dir> <backup dir> [--go|--restore]}")
 BAK=$(realpath "${2:?}")
 MODE=${3:-}
-# mtk_wdt: LK leaves the watchdog running (about 32 s), so it has to be fed from first stage on
-# isee: the Microtrust TEE, which keymaster and with it vold need. spi-mt65xx: built in on 4.19, so the fingerprint
-# driver sets up SPI0 before the TEE claims it. The rest: USB device mode, for adb
-BOOT_MODULES="mtk_wdt mtk_dramc dvfsrc-opp-mt6761 clk-common clk-mt6761 clkbuf mtk-scpsys mtk-scpsys-mt6761 pinctrl-mtk-v2
-    pinctrl-mt6761 mtk-pmic-wrap mt6397 mt6357-regulator mtk-dvfsrc-regulator mtk-dvfsrc-helper mtk_qos_legacy nvmem_mtk-devinfo CPU_DVFS mt6577_auxadc mtk-mmc isee spi-mt65xx
-    i2c-mt65xx mt6370 mt6370-adc mt6370-regulator mt6370-charger tcpc_mt6370 rt_pd_manager phy-mtk-tphy
-    extcon-mtk-usb musb_hdrc musb_main mt635x-auxadc rtc-mt6397 mt6357-charger-type mt6357_battery
-    mtk_pd_adapter mtk_charger_framework mtk_chg_type_det regulator-vibrator cfg80211"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -49,14 +41,8 @@ for m in meink_hal meink_loader; do
 done
 python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" lib/modules/meink.ko "$OUT/meink.ko" > /dev/null
 mv "$W/rd.new" "$W/rd.cpio"
-# the eMMC stack is modules in this config and first-stage init needs it: /lib/modules/<release>/
-REL=$(cat "$OUT/include/config/kernel.release")
-python3 -I "$HERE/boot-modules.py" "$OUT" "$W/stage" "$REL" \
-    $BOOT_MODULES
-args=("lib/modules/$REL" "$W/stage/lib/modules/$REL")
-for f in "$W/stage/lib/modules/$REL"/*; do args+=("lib/modules/$REL/$(basename "$f")" "$f"); done
-args+=(overlay.d/kompakt510.rc "$HERE/kompakt510.rc")    # the rest of the drivers at post-fs-data (load.sh)
-python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" "${args[@]}" > /dev/null
+# the out-of-tree drivers at post-fs-data (load.sh)
+python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" overlay.d/kompakt510.rc "$HERE/kompakt510.rc" > /dev/null
 gzip -9 -n -c "$W/rd.new" > "$W/ramdisk"
 mkbootimg --kernel "$OUT/arch/arm64/boot/Image.gz" --ramdisk "$W/ramdisk" \
     --dtb "$OUT/arch/arm64/boot/dts/mediatek/mt6761.dtb" \

@@ -1,4 +1,4 @@
-# Kompakt 5.10: the drivers first stage does not carry, loaded before the HALs start on boot.
+# Kompakt 5.10: the out-of-tree drivers, loaded before the HALs start on boot.
 # Magisk's init takes overlay.d/*.rc from this boot image only, so a 4.19 boot never runs it.
 on post-fs-data
     # real-time tasks ask for the speed their load needs, not always the highest
