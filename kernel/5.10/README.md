@@ -2,9 +2,10 @@
 
 The Kompakt on MediaTek's 5.10 BSP (`k61v1_64_bsp_k510`, MT6761), from
 [minimalcompany/mp01-kernel](https://github.com/minimalcompany/mp01-kernel) 5.10.233.
-**Boots to Android (`boot_completed`, lock screen) on the panel, with touch, GPU, e-ink, USB/adb, the TEE,
-the front light and vibration.** Wi-Fi scans. No battery, charger, thermal or modem driver loads, so a 5.10
-session is kept short.
+**Boots to Android on the panel; after `dev.sh up`: touch, GPU, e-ink, USB/adb with unplug detection, the
+TEE, front light, vibration, Wi-Fi, Bluetooth, modem, audio, sensors, charger and gauge, fingerprint, camera
+(preview, photo through the hardware JPEG encoder), hardware video encode and decode, vcore and DRAM DVFS,
+and deep sleep plugged and unplugged.** Drivers past first stage are still loaded by hand.
 
 ```
 patches/    the kernel series
@@ -41,6 +42,9 @@ The config is `gki_defconfig`, MediaTek's `k61v1_64_bsp_k510_defconfig`, then `k
 The phone has no vendor_boot ramdisk, but MediaTek's config builds the eMMC, clocks, pinctrl, PMIC
 and regulators as modules, so `try-boot.sh` adds them to the boot ramdisk under `/lib/modules/<release>/`,
 after `mtk_wdt`: LK leaves the watchdog running (about 32 s), so a hang resets the phone.
+`mtk_dramc` and `dvfsrc-opp-mt6761` come right after it, before `mtk-dvfsrc`: they give ATF the DRAM
+speeds and the SPM firmware index, which it needs before `DVFSRC_INIT` (see DVFSRC below). The DVFSRC
+helper, `sspm_v0` and `mtk_qos_legacy` follow `mtk-dvfsrc` in first stage, as 4.19 has them built in.
 Logs come back through ramoops (`0x47c90000`, set by LK on the command line).
 Never write `preloader*`, `lk*`, `nvram`, `nvdata`, `nvcfg`, `protect*`, `proinfo`, `seccfg`, `efuse`,
 `persist`, `md1img*`. The bootloader is locked (`seccfg` lock state 1): fastboot refuses to write, so writes go through
@@ -75,7 +79,28 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0018 | 8 MB for the Wi-Fi driver's reserved buffers: 3 MB held 230 of its 768 TX buffers |
 | 0019 | the vibrator has the `timed_output/vibrator/enable` node the vendor's HAL writes |
 | 0020 | the MT6370 MFD adopts the Type-C I²C client the stock overlay declares at 0x4e |
-| 0021 | i2c5 at 400 kHz (untested: the MT6370 still times out on it) |
+| 0021 | `i2c-mt65xx` honours `mediatek,hs_only`, as MediaTek's 4.19 driver |
+| 0022 | i2c5 for the MT6370 as on 4.19: 3.4 MHz, high-speed only |
+| 0023 | the Type-C controller starts as the notifier its consumers wait for |
+| 0024 | the battery gauge runs in the kernel |
+| 0025 | camera ISP interrupts follow the device tree |
+| 0026, 0036 | i2c2/3/4/6 use the APMCU register bank, and shared buses leave NACK interrupts off, as 4.19 |
+| 0027 | the MediaTek display pipeline (`dispsys`) stays off: `kompakt_eink` draws |
+| 0028 | `dramc` publishes its device only once probe succeeds |
+| 0029–0031 | headset jack: `mt6357-accdet` static wait queue, Mudita's mic select, the card name the HAL expects |
+| 0032 | the CLDMA exception dump skips queues that were never set up |
+| 0033, 0038 | fingerprint: the IRQ freed once; the SPI clock held for the secure world, as 4.19 |
+| 0034, 0035, 0037 | front light full range with AAL off it, the thermal cap kept; MT6370 flash switches at 4.19's sysfs paths |
+| 0039 | `dramc` gets the RAM type and speeds this LK does not pass: LPDDR3, 1866/1534/1466 |
+| 0040, 0041 | USB repeats its SPM resource request when the sleep driver loads after it (plugged-in deep sleep); device-only USB follows unplug and replug from charger detection |
+| 0042 | ION serves the 4.19 handle ioctls and MediaTek's custom commands (`GET_PHYS`, `GET_IOVA`, cache sync); a buffer's device address lives as long as the buffer, as with 4.19's M4U, for 32-bit callers too; replaces 0015's stub |
+| 0043 | the ISP driver keeps 4.19's ioctl numbering and structs |
+| 0044 | MDP: `/dev/mtk_cmdq`, 4.19's `cmdqSecDataStruct` and 4.19's cmdq event numbering |
+| 0045 | the SMI debug driver maps larbs without device-managed resources, so larb1 (video codec, JPEG) binds |
+| 0046 | the video codec requests its interrupts level-low, as 4.19 |
+| 0047 | the 4.19 JPEG encoder interface (`/proc/mtk_jpeg`), 4.19's register code with buffers from ION |
+| 0048 | DVFSRC writes the MT6761 register setup this ATF leaves to the kernel |
+| 0049 | the DVFSRC helper kicks vcore DVFS and reports the screen state (`FB_ACTION`) to ATF, as 4.19's `dvfsrc-up` |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -101,24 +126,52 @@ What each boot stopped at, in order (5 and later were fixed in the tools or the 
 6. `system_server` crashed in a loop: `PersistentDataBlockService` reads `/dev/block/platform/bootdevice/by-name/frp`,
    which 5.10 names `11230000.mmc`, with permissions `ueventd` gives by that path (`tools/fixup.sh`).
 
+7. The camera opened but crashed: the vendor userspace (Android 12, built for 4.19) talks to the
+   handle-based ION, the 4.19 ISP ioctls, `/dev/mtk_cmdq` with 4.19's job struct and event numbers, and the
+   4.19 JPEG encoder (0042–0047). Two lessons from the way there: MediaTek's custom ION structs hold a
+   `u64`, so their union starts at 8 for 32-bit callers too (the video codec HAL is 32-bit); and the
+   camera keeps a buffer's device address after freeing its handle, which 4.19's M4U allowed.
+8. larb1 (codec and JPEG memory port) never bound: the SMI debug driver put device-managed mappings on
+   the unbound larb, the core refused its probe with `-EBUSY` and left its supplier links stuck (0045).
+9. Loading the video codec froze the phone in an interrupt storm: 5.10 asked for level-high (0046).
+10. The codec list lacked the hardware codecs because `mediaserver` built it before `/dev/Vcodec` existed;
+    `dev.sh up` restarts it.
+
+### DVFSRC
+
+On 5.10 vcore sat at 0.65 V, DRAM never switched and the DVFSRC reported `idle timeout` constantly. That
+was behind the GPU panic at 660 MHz (gpufreq reads vcore back and aborts), slow camera and media, and the
+unplugged deep-sleep hang. 4.19's sequence on this ATF: `SET_FREQ` and the SPM firmware index
+(`dvfsrc-opp-mt6761`, at `fs_initcall`), `DVFSRC_INIT`, the register table (0048), then the helper's
+`KICK` (0049). On 5.10 every `KICK` reset the phone (`HW_reboot` or `SSPM_reboot`).
+
+Splitting the first transition showed voltage changes worked and the first DRAM switch hung within
+0.5 ms. Register dumps of both kernels at the same level (a 4.19 module built against the stock tree,
+with CRCs from the vendor modules) then showed the SPM running a different firmware: `PCM_IM_PTR`
+`0x77ff8d24`/`0xb9e` on 5.10, `0x77ff0044`/`0xb78` on 4.19. `mtk-dvfsrc` probes in first stage (the eMMC
+needs it) and sent `DVFSRC_INIT` before the index arrived, so ATF loaded the firmware for another DRAM
+type. With `mtk_dramc` and `dvfsrc-opp-mt6761` first, it loads LPDDR3-1866, and the DRAM switches.
+Ruled out on the way: clocks (`clk_ignore_unused`), the SSPM IPI layout and QoS, the EMI MPU (off on
+4.19 too), FHCTL and the DRAMC shuffles (equal), the modem and SPM drivers running.
+
+Checked after: vcore and DRAM follow requests both ways, the GPU runs 660 MHz at 0.80 V, MDP jobs take
+8 ms instead of 50, and unplugged deep sleep passed 10 of 10.
+
 Modules loaded by hand for the e-ink test, in order: `meink_hal`, `meink`, `kompakt_eink driver=open`,
 `meink_loader`, `spi-mt65xx`. The open driver counts unfinished boots in `/metadata/kompakt_eink_boot`
 and falls back after two; reset it after testing.
 
 ## Open
 
-- The MT6370 PMIC (I²C 0x34 on i2c5) times out at 400 kHz and 1 MHz, so its children (charger, gauge,
-  the warm and white flash LEDs KompaktService drives, Type-C) cannot load. 4.19 ran the bus at 3.4 MHz with
-  `clock-div` 5. KompaktService also writes the 4.19 sysfs path of the flash LEDs, which has moved.
-- Wi-Fi: the radio works (`iw dev wlan0 scan` sees networks), but wificond's `NL80211_CMD_GET_WIPHY` dump gets
-  no reply, so Android keeps Wi-Fi off. Loading `wlan_drv_gen4m` after a failed attempt leaves `wlan0` detached
-  (`ip link set up` returns ENODEV); power the function off and on through `/dev/wmtWifi`.
-- Cellular: the radio HAL does not register (`IRadioData` not in the VINTF manifest), the modem is untested.
-- Boot-time loading and policy: modules, `fixup.sh`, the composer and `setenforce 0` are done by hand; a Magisk
-  module that ignores 4.19 boots is the plan. The e-ink driver needs `driver=open` and `meink` loaded first.
-- No audio, camera, fingerprint (its HAL segfaults) or fuel gauge (`fuelgauged` exits) yet.
-- Thermal is `thermal_monitor.ko` here (it sets the hardware over-temperature reset), but it needs 47
-  modules including the modem, too many for first stage. The first boot runs without it: with no CPU
-  DVFS or GPU module loaded, the CPU stays at the bootloader's clock.
-- Not carried: MGLRU, `mt6357-accdet` edits, `nvrom_write`; about 300 flagged Mudita files are unread.
+- Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
+  but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
+- Standby: most deep sleeps end within milliseconds, woken by Wi-Fi (`CONN2AP`) or the modem (`CCIF0`).
+- Boot-time loading and policy: modules past first stage, `fixup.sh`, the composer and `setenforce 0`
+  are done by `dev.sh up`. The e-ink driver needs `driver=open` and `meink` loaded first.
+- Fingerprint needs `CONFIG_MICROTRUST_TEE_K_IOCTL` and a runtime switch not yet committed, and is
+  enabled by hand after each boot.
+- Idle: SODI, SODI3 and deep idle are never entered (blocked by clocks); `mcdi` is not loaded at boot.
+- GPS loads without a fix yet; NFC has no 5.10 driver; the always-on display and brightness slider are untested.
+- `emimpu` fails its probe (no `dram_start`); 4.19 ran without an EMI MPU, so nothing depends on it.
+- Not carried: MGLRU, `nvrom_write`; about 300 flagged Mudita files are unread.
 - `init.project.rc` loads the 4.19 vendor modules by name; 5.10 rejects them.
