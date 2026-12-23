@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 15:23:10 -0800
-Subject: [PATCH 06/21] Kompakt: config without LTO, CFI and shadow call stack
+Subject: [PATCH] Kompakt: config without LTO, CFI and shadow call stack
 
 ---
  arch/arm64/configs/kompakt.config | 21 ++++++++++++++++++---

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 16:02:22 -0800
+Subject: [PATCH] Kompakt: the front light keeps the thermal cap, and the
+ MT6370 shuts down on OVP and OCP
+
+---
+ arch/arm64/boot/dts/mediatek/mt6370.dtsi | 2 ++
+ drivers/leds/leds-mtk.c                  | 2 +-
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6370.dtsi b/arch/arm64/boot/dts/mediatek/mt6370.dtsi
+index b12f44bfc..cdfb76637 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6370.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6370.dtsi
+@@ -265,7 +265,9 @@ mt6370_backlight: backlight {
+ 			mediatek,bled-pwm-enable;
+ 			mediatek,bled-pwm-hys-enable;
+ 			mediatek,bled-pwm-hys-input-th-steps = /bits/ 8 <1>;
++			mediatek,bled-ovp-shutdown;
+ 			mediatek,bled-ovp-microvolt = <29000000>;
++			mediatek,bled-ocp-shutdown;
+ 			mediatek,bled-ocp-microamp = <1500000>;
+ 		};
+ 
+diff --git a/drivers/leds/leds-mtk.c b/drivers/leds/leds-mtk.c
+index 5ca19d67e..f3f7188f9 100644
+--- a/drivers/leds/leds-mtk.c
++++ b/drivers/leds/leds-mtk.c
+@@ -249,7 +249,7 @@ static int mtk_set_hw_brightness(struct mt_led_data *led_dat,
+ {
+ 	pr_debug("set hw brightness: %d -> %d", led_dat->hw_brightness, brightness);
+ 
+-	//brightness = min(brightness, led_dat->conf.limit_hw_brightness);
++	brightness = min(brightness, led_dat->conf.limit_hw_brightness);
+ 
+ 	if (brightness == led_dat->hw_brightness)
+ 		return 0;

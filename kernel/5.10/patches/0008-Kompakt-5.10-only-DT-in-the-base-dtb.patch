@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 00:40:30 -0800
-Subject: [PATCH 08/21] Kompakt: 5.10-only DT in the base dtb
+Subject: [PATCH] Kompakt: 5.10-only DT in the base dtb
 
 LK applies the dtbo to its own 4.19 dtb as well and panics in a loop when
 a label is missing there. Edit mtk_leds, disp_pwm, dsi0 and emicen in

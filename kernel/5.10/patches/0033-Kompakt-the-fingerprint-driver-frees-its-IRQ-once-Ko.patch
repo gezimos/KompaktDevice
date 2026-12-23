@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 14:40:09 -0800
+Subject: [PATCH] Kompakt: the fingerprint driver frees its IRQ once (KompaktOS
+ 0074)
+
+---
+ drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+index 72b11b6a1..533f810ee 100755
+--- a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
++++ b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+@@ -256,7 +256,8 @@ static void fpsensor_enable_irq(fpsensor_data_t *fpsensor_dev)
+     FUNC_ENTRY();
+     setRcvIRQ(0);
+     /* Request that the interrupt should be wakeable */
+-    if (fpsensor_dev->irq_enabled == 0) {
++    /* Kompakt: no IRQ to enable once EXIT or REMOVE has freed it. */
++    if (fpsensor_dev->irq_enabled == 0 && fpsensor_dev->irq) {
+         enable_irq(fpsensor_dev->irq);
+         fpsensor_dev->irq_enabled = 1;
+     }
+@@ -356,6 +357,8 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
+         fpsensor_disable_irq(fpsensor_dev);
+         if (fpsensor_dev->irq) {
+             free_irq(fpsensor_dev->irq, fpsensor_dev);
++            /* Kompakt: forget it, so a second EXIT or REMOVE does not free it again. */
++            fpsensor_dev->irq = 0;
+             fpsensor_dev->irq_enabled = 0;
+         }
+         fpsensor_dev->device_available = 0;
+@@ -412,6 +415,8 @@ static long fpsensor_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
+         fpsensor_disable_irq(fpsensor_dev);
+         if (fpsensor_dev->irq) {
+             free_irq(fpsensor_dev->irq, fpsensor_dev);
++            /* Kompakt: forget it, so a second EXIT or REMOVE does not free it again. */
++            fpsensor_dev->irq = 0;
+             fpsensor_dev->irq_enabled = 0;
+         }
+ 		if(gpio_is_valid(fpsensor_dev->irq_gpio))

@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 13:17:27 -0800
+Subject: [PATCH] Kompakt: the headset jack's card is called mt63xx-accdet, as
+ on 4.19
+
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 442237bf7..caa2d6627 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -4313,3 +4313,8 @@ &usb {
+ &dispsys_config {
+ 	status = "disabled";
+ };
++
++/* The name 4.19 gives the headset jack's card */
++&accdet {
++	accdet-name = "mt63xx-accdet";
++};

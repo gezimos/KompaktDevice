@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 16:50:04 -0800
+Subject: [PATCH] Kompakt: i2c-mt65xx leaves NACK interrupts off on shared
+ buses, as MediaTek's 4.19 driver
+
+---
+ drivers/i2c/busses/i2c-mt65xx.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/i2c/busses/i2c-mt65xx.c b/drivers/i2c/busses/i2c-mt65xx.c
+index ddac2c015..9c1fc7a72 100644
+--- a/drivers/i2c/busses/i2c-mt65xx.c
++++ b/drivers/i2c/busses/i2c-mt65xx.c
+@@ -1201,9 +1201,10 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
+ 		mtk_i2c_writew(i2c, I2C_FIFO_ADDR_CLR, OFFSET_FIFO_ADDR_CLR);
+ 	}
+ 
+-	/* Enable interrupt */
+-	mtk_i2c_writew(i2c, restart_flag | I2C_HS_NACKERR | I2C_ACKERR |
+-			    I2C_ARB_LOST | I2C_TRANSAC_COMP, OFFSET_INTR_MASK);
++	/* Enable interrupt; a shared bus must finish a NACKed transfer first */
++	mtk_i2c_writew(i2c, restart_flag | I2C_ARB_LOST | I2C_TRANSAC_COMP |
++			    (i2c->ch_offset_i2c ? 0 : I2C_HS_NACKERR | I2C_ACKERR),
++			    OFFSET_INTR_MASK);
+ 
+ 	/* Set transfer and transaction len */
+ 	if (i2c->op == I2C_MASTER_WRRD) {

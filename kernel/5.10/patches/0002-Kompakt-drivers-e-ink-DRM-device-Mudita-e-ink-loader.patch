@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 14:23:22 -0800
-Subject: [PATCH 02/21] Kompakt drivers: e-ink DRM device, Mudita e-ink loader,
+Subject: [PATCH] Kompakt drivers: e-ink DRM device, Mudita e-ink loader,
  touch, fingerprint, Offline+ switch
 
 ---

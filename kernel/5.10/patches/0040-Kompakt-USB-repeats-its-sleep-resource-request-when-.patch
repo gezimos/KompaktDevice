@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:35:20 -0800
+Subject: [PATCH] Kompakt: USB repeats its sleep resource request when the
+ sleep driver loads after it
+
+---
+ drivers/misc/mediatek/usb20/musb_core.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/misc/mediatek/usb20/musb_core.c b/drivers/misc/mediatek/usb20/musb_core.c
+index 101c1f0de..886de1036 100644
+--- a/drivers/misc/mediatek/usb20/musb_core.c
++++ b/drivers/misc/mediatek/usb20/musb_core.c
+@@ -3024,6 +3024,9 @@ void register_spm_resource_req_func(bool (*spm_resource_req_func)(unsigned int u
+ 								unsigned int req_mask))
+ {
+ 	spm_resource_req_fptr = spm_resource_req_func;
++	/* the sleep driver can load after USB asked: repeat what USB holds */
++	if (dpidle_status == USB_DPIDLE_FORBIDDEN)
++		spm_resource_req_fptr(SPM_RESOURCE_USER_SSUSB, SPM_RESOURCE_ALL);
+ }
+ EXPORT_SYMBOL(register_spm_resource_req_func);
+ 

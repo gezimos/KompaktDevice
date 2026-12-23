@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 13:09:07 -0800
+Subject: [PATCH] Kompakt: dramc publishes its device only once probe succeeded
+
+A failed probe left dramc_pdev set with no driver data, and the SPM module
+dereferenced it asking for the DDR type.
+---
+ drivers/memory/mediatek/dramc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/memory/mediatek/dramc.c b/drivers/memory/mediatek/dramc.c
+index 51eed3502..8fe279443 100644
+--- a/drivers/memory/mediatek/dramc.c
++++ b/drivers/memory/mediatek/dramc.c
+@@ -181,7 +181,6 @@ static int dramc_probe(struct platform_device *pdev)
+ 	int ret;
+ 
+ 	pr_info("%s: module probe.\n", __func__);
+-	dramc_pdev = pdev;
+ 	dramc_dev_ptr = devm_kmalloc(&pdev->dev,
+ 		sizeof(struct dramc_dev_t), GFP_KERNEL);
+ 
+@@ -444,6 +443,7 @@ static int dramc_probe(struct platform_device *pdev)
+ 		}
+ 	}
+ 
++	dramc_pdev = pdev;
+ 	platform_set_drvdata(pdev, dramc_dev_ptr);
+ 	pr_info("%s: DRAM data type = %d\n", __func__,
+ 		mtk_dramc_get_ddr_type());

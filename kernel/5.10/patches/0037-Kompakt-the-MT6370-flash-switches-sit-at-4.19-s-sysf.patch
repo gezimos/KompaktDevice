@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:08:26 -0800
+Subject: [PATCH] Kompakt: the MT6370 flash switches sit at 4.19's sysfs paths,
+ where the ROM writes and labels them
+
+---
+ drivers/leds/flash/leds-mt6370-flash.c | 73 +++++++++++++++++---------
+ 1 file changed, 48 insertions(+), 25 deletions(-)
+
+diff --git a/drivers/leds/flash/leds-mt6370-flash.c b/drivers/leds/flash/leds-mt6370-flash.c
+index 14f303767..de3c744d7 100644
+--- a/drivers/leds/flash/leds-mt6370-flash.c
++++ b/drivers/leds/flash/leds-mt6370-flash.c
+@@ -394,46 +394,63 @@ static const struct led_flash_ops mt6370_flash_ops = {
+ /* Kompakt: warm and white LED switches, torch level 2 (75 mA). */
+ #define KOMPAKT_SYSFS_LEVEL	2
+ 
+-static ssize_t kompakt_onoff_show(struct device *dev, int led, char *buf)
+-{
+-	struct mt6370_priv *priv = dev_get_drvdata(dev);
++static struct mt6370_priv *kompakt_priv;
++static struct kobj_attribute kompakt_onoff[MT6370_MAX_LEDS];
+ 
+-	return sysfs_emit(buf, "%d\n", !!(priv->fled_torch_used & BIT(led)));
++static ssize_t kompakt_onoff_show(struct kobject *kobj,
++				  struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%d\n", !!(kompakt_priv->fled_torch_used &
++					  BIT(attr - kompakt_onoff)));
+ }
+ 
+-static ssize_t kompakt_onoff_store(struct device *dev, int led,
++static ssize_t kompakt_onoff_store(struct kobject *kobj,
++				   struct kobj_attribute *attr,
+ 				   const char *buf, size_t size)
+ {
+-	struct mt6370_priv *priv = dev_get_drvdata(dev);
++	struct mt6370_led *led = &kompakt_priv->leds[attr - kompakt_onoff];
+ 	bool on;
+ 	int ret;
+ 
+ 	ret = kstrtobool(buf, &on);
+ 	if (ret)
+ 		return ret;
+-	ret = mt6370_torch_brightness_set(&priv->leds[led].flash.led_cdev,
++	ret = mt6370_torch_brightness_set(&led->flash.led_cdev,
+ 					  on ? 2 * KOMPAKT_SYSFS_LEVEL + 1 : 0);
+ 	return ret ? ret : size;
+ }
+ 
+-#define KOMPAKT_ONOFF(n)							\
+-static ssize_t flashlight_led##n##_onoff_show(struct device *dev,		\
+-		struct device_attribute *attr, char *buf)			\
+-{ return kompakt_onoff_show(dev, n - 1, buf); }				\
+-static ssize_t flashlight_led##n##_onoff_store(struct device *dev,		\
+-		struct device_attribute *attr, const char *buf, size_t size)	\
+-{ return kompakt_onoff_store(dev, n - 1, buf, size); }			\
+-static DEVICE_ATTR_RW(flashlight_led##n##_onoff)
+-
+-KOMPAKT_ONOFF(1);
+-KOMPAKT_ONOFF(2);
+-
+-static struct attribute *kompakt_flash_attrs[] = {
+-	&dev_attr_flashlight_led1_onoff.attr,
+-	&dev_attr_flashlight_led2_onoff.attr,
+-	NULL
++static struct kobj_attribute kompakt_onoff[MT6370_MAX_LEDS] = {
++	__ATTR(flashlight_led1_onoff, 0644, kompakt_onoff_show, kompakt_onoff_store),
++	__ATTR(flashlight_led2_onoff, 0644, kompakt_onoff_show, kompakt_onoff_store),
+ };
+-ATTRIBUTE_GROUPS(kompakt_flash);
++
++static void kompakt_kobject_put(void *kobj)
++{
++	kobject_put(kobj);
++}
++
++/* Kompakt: the ROM writes and labels the switches at 4.19's sysfs paths */
++static int kompakt_flash_sysfs(struct device *dev, int led)
++{
++	const char * const path[] = { "mt6370_pmu_fled.%d", "rt-flash-led.%d",
++				      "flashlight", "mt-flash-led%d" };
++	const int id[] = { led, led, 0, led + 1 };
++	struct kobject *kobj = &dev->parent->kobj;
++	char name[24];
++	int i, ret;
++
++	for (i = 0; i < ARRAY_SIZE(path); i++) {
++		snprintf(name, sizeof(name), path[i], id[i]);
++		kobj = kobject_create_and_add(name, kobj);
++		if (!kobj)
++			return -ENOMEM;
++		ret = devm_add_action_or_reset(dev, kompakt_kobject_put, kobj);
++		if (ret)
++			return ret;
++	}
++	return sysfs_create_file(kobj, &kompakt_onoff[led].attr);
++}
+ 
+ #if IS_ENABLED(CONFIG_MTK_FLASHLIGHT)
+ static struct led_classdev_flash *mt6370_flash_class[MT6370_MAX_LEDS];
+@@ -925,6 +942,13 @@ static int mt6370_led_probe(struct platform_device *pdev)
+ 		i++;
+ 	}
+ 
++	kompakt_priv = priv;
++	while (i--) {
++		ret = kompakt_flash_sysfs(dev, i);
++		if (ret)
++			return ret;
++	}
++
+ 	return 0;
+ }
+ 
+@@ -938,7 +962,6 @@ static struct platform_driver mt6370_led_driver = {
+ 	.driver = {
+ 		.name = "mt6370-flashlight",
+ 		.of_match_table = mt6370_led_of_id,
+-		.dev_groups = kompakt_flash_groups,
+ 	},
+ 	.probe = mt6370_led_probe,
+ };

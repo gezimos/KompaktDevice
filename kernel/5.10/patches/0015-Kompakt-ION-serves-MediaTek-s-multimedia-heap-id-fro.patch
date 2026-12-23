@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 04:16:28 -0800
-Subject: [PATCH 15/21] Kompakt: ION serves MediaTek's multimedia heap id from
- the system heap and accepts its custom ioctls
+Subject: [PATCH] Kompakt: ION serves MediaTek's multimedia heap id from the
+ system heap and accepts its custom ioctls
 
 ---
  drivers/staging/android/ion/ion.c | 13 +++++++++++++

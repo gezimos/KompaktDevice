@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 23:48:47 -0800
-Subject: [PATCH 07/21] Kompakt: SPI polarity through sysirq, as on 4.19
+Subject: [PATCH] Kompakt: SPI polarity through sysirq, as on 4.19
 
 MediaTek's 5.10 DT puts every SPI on the GIC as level high and nothing in
 this tree writes the polarity registers. This phone's preloader, ATF and

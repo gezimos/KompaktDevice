@@ -1,15 +1,15 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 04:47:49 -0800
-Subject: [PATCH 18/21] Kompakt: 8 MB for the Wi-Fi driver's reserved buffers,
- 3 MB ran out after 230 TX buffers
+Subject: [PATCH] Kompakt: 8 MB for the Wi-Fi driver's reserved buffers, 3 MB
+ ran out after 230 TX buffers
 
 ---
  arch/arm64/boot/dts/mediatek/mt6761.dts | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index f82b9acc1..b8a6338af 100644
+index 01bdab66b..2e104f2c3 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -705,7 +705,7 @@ consys_mem: consys-reserve-memory {

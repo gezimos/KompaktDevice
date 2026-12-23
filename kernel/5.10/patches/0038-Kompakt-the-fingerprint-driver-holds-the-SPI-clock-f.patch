@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:27:56 -0800
+Subject: [PATCH] Kompakt: the fingerprint driver holds the SPI clock for the
+ secure world, as 4.19 does
+
+---
+ .../input/fingerprint/fpsensor/fpsensor_spi_tee.c   | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+index 533f810ee..49e6d4908 100755
+--- a/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
++++ b/drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
+@@ -58,9 +58,10 @@ static fpsensor_data_t *g_fpsensor = NULL;
+ volatile static int fpsensor_balance_spi_clk = 0;
+ unsigned char id_buf[4];
+ 
+-/* 5.10's spi-mt65xx gates its clock with runtime PM around each transfer. */
+-static inline void mt_spi_enable_master_clk(struct spi_device *spidev) {}
+-static inline void mt_spi_disable_master_clk(struct spi_device *spidev) {}
++/* The TA drives the controller from the secure world, so hold its clock on for it, as 4.19 does. */
++static struct clk *fpsensor_master_clk;
++static inline void mt_spi_enable_master_clk(struct spi_device *spidev) { clk_prepare_enable(fpsensor_master_clk); }
++static inline void mt_spi_disable_master_clk(struct spi_device *spidev) { clk_disable_unprepare(fpsensor_master_clk); }
+ 
+ /* -------------------------------------------------------------------- */
+ /* fingerprint chip hardware configuration                              */
+@@ -909,6 +910,12 @@ static int fpsensor_probe(struct platform_device *spi)
+     }
+ 	fpsensor_spidev_dts_init(fpsensor_dev);
+ 
++	fpsensor_master_clk = devm_get_clk_from_child(&spi->dev, spi->master->dev.of_node, "spi-clk");
++	if (IS_ERR(fpsensor_master_clk)) {
++		status = PTR_ERR(fpsensor_master_clk);
++		goto release_drv_data;
++	}
++
+ #if defined(CHIPONE_COMPATIBLE_BEANPOD_V2_5_1)
+     fpsensor_dev->spi_freq_khz = 6000u;
+     fpsensor_spi_clk_enable(1);

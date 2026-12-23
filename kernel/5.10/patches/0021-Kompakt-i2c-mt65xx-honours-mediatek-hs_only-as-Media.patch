@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 09:45:04 -0800
+Subject: [PATCH] Kompakt: i2c-mt65xx honours mediatek,hs_only, as MediaTek's
+ 4.19 driver
+
+A bus marked hs_only runs above 1 MHz in the plain F/S protocol, with no
+high-speed master code and no HS timing registers. The MT6370 answers only
+that way: the 5.10 driver's master code was never acknowledged.
+---
+ drivers/i2c/busses/i2c-mt65xx.c | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/i2c/busses/i2c-mt65xx.c b/drivers/i2c/busses/i2c-mt65xx.c
+index b0cac76a4..ddac2c015 100644
+--- a/drivers/i2c/busses/i2c-mt65xx.c
++++ b/drivers/i2c/busses/i2c-mt65xx.c
+@@ -286,6 +286,7 @@ struct mtk_i2c {
+ 	struct clk *clk_arb;		/* Arbitrator clock for i2c */
+ 	bool have_pmic;			/* can use i2c pins from PMIC */
+ 	bool use_push_pull;		/* IO config push-pull mode */
++	bool hs_only;			/* above 1 MHz: F/S protocol at that speed, no HS master code */
+ 
+ 	u16 irq_stat;			/* interrupt status */
+ 	unsigned int clk_src_div;
+@@ -307,6 +308,13 @@ struct mtk_i2c {
+ 	const struct mtk_i2c_compatible *dev_comp;
+ };
+ 
++/* The high-speed protocol (master code, HS timing): a 3.4 MHz bus marked hs_only skips it, as MediaTek's 4.19 driver */
++
++static bool mtk_i2c_hs(struct mtk_i2c *i2c, unsigned int speed)
++{
++	return speed > I2C_MAX_FAST_MODE_PLUS_FREQ && !i2c->hs_only;
++}
++
+ /**
+  * struct i2c_spec_values:
+  * @min_low_ns: min LOW period of the SCL clock
+@@ -740,7 +748,7 @@ static void mtk_i2c_init_hw(struct mtk_i2c *i2c)
+ 		if (i2c->dev_comp->ltiming_adjust) {
+ 			mtk_i2c_writew(i2c, i2c->ac_timing.htiming,
+ 				       OFFSET_TIMING);
+-			if ((i2c->speed_hz > I2C_MAX_FAST_MODE_PLUS_FREQ) && (i2c->ctrl_data_hold == true)){
++			if (mtk_i2c_hs(i2c, i2c->speed_hz) && (i2c->ctrl_data_hold == true)){
+ 				i2c->ac_timing.hs |= I2C_HS_HOLD_TIME;
+ 				i2c->ac_timing.ltiming |= I2C_HS_HOLD_SEL;
+ 			}
+@@ -861,7 +869,7 @@ static int mtk_i2c_check_ac_timing(struct mtk_i2c *i2c,
+ 	if (sda_min > sda_max)
+ 		return -3;
+ 
+-	if (check_speed > I2C_MAX_FAST_MODE_PLUS_FREQ) {
++	if (mtk_i2c_hs(i2c, check_speed)) {
+ 		if (i2c->dev_comp->ltiming_adjust) {
+ 			i2c->ac_timing.hs = I2C_TIME_DEFAULT_VALUE |
+ 				I2C_TIME_HS_SPEED_VALUE | (sample_cnt << 12) |
+@@ -1006,7 +1014,7 @@ static int mtk_i2c_set_speed(struct mtk_i2c *i2c, unsigned int parent_clk)
+ 	for (clk_div = 1; clk_div <= max_clk_div; clk_div++) {
+ 		clk_src = parent_clk / clk_div;
+ 
+-		if (target_speed > I2C_MAX_FAST_MODE_PLUS_FREQ) {
++		if (mtk_i2c_hs(i2c, target_speed)) {
+ 			/* Set master code speed register */
+ 			ret = mtk_i2c_calculate_speed(i2c, clk_src,
+ 						      I2C_MAX_FAST_MODE_FREQ,
+@@ -1157,7 +1165,7 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
+ 	control_reg = mtk_i2c_readw(i2c, OFFSET_CONTROL) &
+ 			~(I2C_CONTROL_DIR_CHANGE | I2C_CONTROL_RS | I2C_CONTROL_DMA_EN |
+ 			I2C_CONTROL_DMAACK_EN | I2C_CONTROL_ASYNC_MODE);
+-	if ((i2c->speed_hz > I2C_MAX_FAST_MODE_PLUS_FREQ) || (left_num >= 1))
++	if (mtk_i2c_hs(i2c, i2c->speed_hz) || (left_num >= 1))
+ 		control_reg |= I2C_CONTROL_RS;
+ 
+ 	if (i2c->op == I2C_MASTER_WRRD)
+@@ -1183,7 +1191,7 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
+ 
+ 	if (i2c->ch_offset_i2c)
+ 		mtk_i2c_writew(i2c, I2C_FIFO_ADDR_CLR_MCH, OFFSET_FIFO_ADDR_CLR);
+-	if ((i2c->speed_hz > I2C_MAX_FAST_MODE_PLUS_FREQ) &&
++	if (mtk_i2c_hs(i2c, i2c->speed_hz) &&
+ 		(mtk_i2c_readw(i2c, OFFSET_DMA_FSM_DEBUG) & I2C_I3C_EN)) {
+ 		mtk_i2c_writew(i2c, I2C_HFIFO_ADDR_CLR | I2C_FIFO_ADDR_CLR,
+ 					OFFSET_FIFO_ADDR_CLR);
+@@ -1526,7 +1534,7 @@ static int mtk_i2c_transfer(struct i2c_adapter *adap,
+ 	}
+ 
+ 	if (i2c->auto_restart && num >= 2 &&
+-		i2c->speed_hz > I2C_MAX_FAST_MODE_PLUS_FREQ)
++		mtk_i2c_hs(i2c, i2c->speed_hz))
+ 		/* ignore the first restart irq after the master code,
+ 		 * otherwise the first transfer will be discarded.
+ 		 */
+@@ -1641,6 +1649,7 @@ static int mtk_i2c_parse_dt(struct device_node *np, struct mtk_i2c *i2c)
+ 		i2c->clk_src_in_hz, i2c->ch_offset_i2c, i2c->ch_offset_dma,
+ 		i2c->aed, i2c->clk_div_ctrl, i2c->ctrl_irq_sel);
+ 	i2c->have_pmic = of_property_read_bool(np, "mediatek,have-pmic");
++	i2c->hs_only = of_property_read_bool(np, "mediatek,hs_only");
+ 	i2c->use_push_pull =
+ 		of_property_read_bool(np, "mediatek,use-push-pull");
+ 	i2c->ctrl_data_hold = of_property_read_bool(np, "mediatek,data_hold_time");
