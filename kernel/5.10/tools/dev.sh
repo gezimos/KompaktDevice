@@ -112,7 +112,7 @@ CONN_SET="connfem wmt_drv wmt_chrdev_wifi wlan_drv_gen4m bt_drv_connac1x gps_drv
 POWER_SET="mt6370 mt6370-adc mt6370-regulator mt6370-charger leds-mt6370-flash leds-mt6370-rgb mt635x-auxadc rtc-mt6397 mt6357_battery mtk_pd_adapter mtk_charger_framework"
 CAM_SET="clk-mt6761-mipi0a clk-mt6761-vcodec clk-mt6761-cam mtk-smi mtk_iommu mtk-icc-core mmprofile mtk-smi-dbg mtk-cmdq-drv-ext cmdq-platform-mt6761 cmdq_helper_inf mdp_drv_mt6761 camera_mem camera_isp_3_m imgsensor_isp3_m camera_eeprom_isp3_m mainaf vcodec_kernel_common_driver vcodec_kernel_driver-v1 jpeg_enc"
 AUDIO_SET="mtk_dramc clk-mt6761-audio mtk-auddrv-gpio mtk-soc-sound mtk-soc-sound-cycle-dependent snd-soc-rt5509 mtk-soc-speaker-amp snd-mtk-soc-codec-6357 nvmem-mt635x-efuse mt6357-accdet mtk-soc-codec-dummy mtk-soc-dai-routing mtk-soc-dai-stub mtk-soc-pcm-capture2 mtk-soc-pcm-capture mtk-soc-pcm-bt-dai mtk-soc-pcm-dl1-awb mtk-soc-pcm-deep-buffer-dl mtk-soc-pcm-dl1-i2s0Dl1 mtk-soc-pcm-dl1-bt mtk-soc-pcm-fm-i2s mtk-soc-pcm-fm-i2s-awb mtk-soc-pcm-dl1 mtk-soc-pcm-fmtx mtk-soc-pcm-i2s0-awb mtk-soc-pcm-hp-impedance mtk-soc-pcm-mrgrx-awb mtk-soc-pcm-i2s2-adc2 mtk-soc-pcm-routing mtk-soc-pcm-mrgrx mtk-soc-pcm-uldlloopback mtk-soc-pcm-voice-usb-echoref mtk-soc-tdm-capture mtk-btcvsd mtk-soc-machine"
-SENSOR_SET="mtk-dvfsrc-helper scp hwmon sensor_list sensorHub accelhub gyrohub maghub alspshub barohub stepsignhub situationhub gravityhub linearacchub orienthub rotatvechub gamerotvechub gmagrotvechub uncali_acchub uncali_gyrohub uncali_maghub sensor_probe"   # sensor_probe last: it creates the devices for the hubs before it
+SENSOR_SET="scp hwmon sensor_list sensorHub accelhub gyrohub maghub alspshub barohub stepsignhub situationhub gravityhub linearacchub orienthub rotatvechub gamerotvechub gmagrotvechub uncali_acchub uncali_gyrohub uncali_maghub sensor_probe"   # sensor_probe last: it creates the devices for the hubs before it
 GPU_SET="fhctl nvmem_mtk-devinfo clk-mt6761-pg clk-mt6761-mm clk-mt6761-cam mtk_gpufreq_mt6761 pvrsrvkm"
 
 sf() {
@@ -139,7 +139,6 @@ case $cmd in
     up) wait_ || exit 1
         adb_ push -q "$W/boot/fixup.sh" /data/local/tmp/fixup.sh && su_ "sh /data/local/tmp/fixup.sh" && echo "fixup done"
         load $GPU_SET > /dev/null 2>&1; echo "gpu: $(su_ 'lsmod | grep -c pvrsrvkm') pvrsrvkm"
-        su_ 'echo set 1 2 2 > /proc/gpufreqv2/limit_table'   # TEMP: 390 MHz, the OPP 0.65 V Vcore covers until DVFSRC can raise it
         load pwm-mtk-disp leds-mtk-pwm mt6370-backlight > /dev/null 2>&1; echo "front light: $(su_ 'ls /sys/class/leds | tr "\n" " "; cat /sys/class/leds/lcd-backlight/max_brightness')"
         su_ 'echo 0 > /metadata/kompakt_eink_boot; rm -f /metadata/kompakt_eink_fallback /metadata/kompakt_eink'   # a failed boot makes the open driver fall back to the closed meink
         [ -n "${NOEINK:-}" ] || for m in $EINK_ORDER; do load $m > /dev/null 2>&1; done; echo "e-ink: $(su_ 'dmesg | grep -c "open driver started"') started"
@@ -151,7 +150,6 @@ case $cmd in
         echo "modem: $(su_ 'getprop gsm.version.baseband')"   # one at a time: all three in one go hung the phone
         load mtk-kpd mtk-pmic-keys > /dev/null 2>&1; echo "keys: $(su_ 'grep -c "mtk-kpd\|mtk-pmic-keys" /proc/bus/input/devices')"
         load $AUDIO_SET > /dev/null 2>&1; echo "audio: $(su_ 'cat /proc/asound/cards | head -2 | tr "\n" " "')"
-        load dvfsrc-opp-mt6761 > /dev/null 2>&1; echo "dvfsrc opp: $(su_ 'lsmod | grep -c dvfsrc_opp') loaded"
         load $SENSOR_SET > /dev/null 2>&1; sleep 5
         su_ 'echo 666 > /sys/class/misc/scp/scp_reset'; sleep 15   # the sensor firmware only answers a restart
         load $POWER_SET > /dev/null 2>&1; echo "power: $(su_ 'ls /sys/class/power_supply | tr "\n" " "')"
