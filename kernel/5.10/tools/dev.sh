@@ -116,7 +116,7 @@ GPU_SET="pvrsrvkm"
 LOAD_GROUPS="gpu eink conn wlan"
 group_sets() {
     case $1 in
-        gpu) echo "$GPU_SET" ;; eink) echo "$EINK_ORDER" ;; conn) echo "${CONN_SET// /,}" ;; wlan) echo wlan_drv_gen4m ;;
+        gpu) echo "$GPU_SET" ;; eink) echo "$EINK_ORDER" ;; conn) echo "${CONN_SET// /,}" ;; wlan) echo wlan_drv_gen4m fmradio_drv_mt6631 ;;
     esac
 }
 

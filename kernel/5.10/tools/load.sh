@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Kompakt 5.10: loads the out-of-tree drivers the kernel does not build in, one group after another in the order
 # dev.sh install wrote them. kompakt510.rc runs it at post-fs-data, before the HALs start on boot;
-# `late` is the slow part, in the background: Wi-Fi.
+# `late` is the slow part, in the background: Wi-Fi and FM.
 D=${0%/*}
 log() { echo "kompakt510: $*" > /dev/kmsg; }
 [ "$(uname -r)" = "$(cat $D/release)" ] || { log "modules are for $(cat $D/release), not $(uname -r)"; exit 1; }
@@ -19,7 +19,7 @@ load() {    # <group> [seconds after each module]
 }
 
 if [ "${1:-}" = late ]; then
-    # as init.wlan_drv.rc does: the driver takes the firmware's memory from wmt_drv, which only has it once the chip is up
+    # as init.wlan_drv.rc and init.fmradio_drv.rc do: Wi-Fi takes the firmware's memory from wmt_drv, which only has it once the chip is up
     { until [ "$(getprop vendor.connsys.driver.ready)" = yes ]; do sleep 0.2; done; load wlan; } &
     until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 5; done
     echo 0 > $D/unfinished
