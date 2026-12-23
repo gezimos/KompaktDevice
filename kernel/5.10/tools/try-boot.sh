@@ -20,7 +20,9 @@ MODE=${3:-}
 # isee: the Microtrust TEE, which keymaster and with it vold need. The rest: USB device mode, for adb
 BOOT_MODULES="mtk_wdt clk-common clk-mt6761 clkbuf mtk-scpsys mtk-scpsys-mt6761 pinctrl-mtk-v2
     pinctrl-mt6761 mtk-pmic-wrap mt6397 mt6357-regulator mtk-dvfsrc-regulator mtk-mmc isee
-    i2c-mt65xx tcpc_mt6370 rt_pd_manager phy-mtk-tphy extcon-mtk-usb musb_hdrc musb_main mt6357-charger-type"
+    i2c-mt65xx mt6370 mt6370-adc mt6370-regulator mt6370-charger tcpc_mt6370 rt_pd_manager phy-mtk-tphy
+    extcon-mtk-usb musb_hdrc musb_main mt635x-auxadc rtc-mt6397 mt6357-charger-type mt6357_battery
+    mtk_pd_adapter mtk_charger_framework mtk_chg_type_det regulator-vibrator cfg80211 mt6577_auxadc"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -60,7 +62,7 @@ mkbootimg --kernel "$OUT/arch/arm64/boot/Image.gz" --ramdisk "$W/ramdisk" \
     --kernel_offset 0x00080000 --ramdisk_offset 0x11b00000 \
     --tags_offset 0x07880000 --dtb_offset 0x07880000 \
     --os_version 12.0.0 --os_patch_level 2026-07 \
-    --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user ramoops.console_size=0xc0000 ${CMDLINE_EXTRA:-}" -o "$W/boot.img"
+    --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user ramoops.console_size=0xc0000 log_buf_len=8M ${CMDLINE_EXTRA:-}" -o "$W/boot.img"
 avbtool add_hash_footer --image "$W/boot.img" --partition_name boot \
     --partition_size 33554432 --algorithm NONE
 [ "$(stat -c %s "$W/boot.img")" = 33554432 ] || fail "boot image size"
