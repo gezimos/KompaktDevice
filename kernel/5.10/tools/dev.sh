@@ -12,7 +12,8 @@
 #   dev.sh hwc                build the composer, put it in place, restart SurfaceFlinger, show what it says
 #   dev.sh eink               load the e-ink set in order: the open driver draws as soon as spi is up
 #   dev.sh wifi               load connfem, wmt_drv, wmt_chrdev_wifi, wlan_drv_gen4m
-#   dev.sh up                 bring a fresh 5.10 boot to a working screen: fixup, GPU, e-ink, front light, composer
+#   dev.sh install            the modules, load.sh and the composer to /data/adb/kompakt510, which kompakt510.rc loads at boot
+#   dev.sh up                 install, load it all now on a running 5.10 boot, restart what started without it
 #   dev.sh sf                 what SurfaceFlinger and the composer logged since the last restart
 set -uo pipefail
 T=$(cd "${0%/*}" && pwd); W=$(cd "$T/../../.." && pwd)/work/kernel-510
@@ -115,6 +116,34 @@ AUDIO_SET="mtk_dramc clk-mt6761-audio mtk-auddrv-gpio mtk-soc-sound mtk-soc-soun
 SENSOR_SET="scp hwmon sensor_list sensorHub accelhub gyrohub maghub alspshub barohub stepsignhub situationhub gravityhub linearacchub orienthub rotatvechub gamerotvechub gmagrotvechub uncali_acchub uncali_gyrohub uncali_maghub sensor_probe"   # sensor_probe last: it creates the devices for the hubs before it
 GPU_SET="fhctl nvmem_mtk-devinfo clk-mt6761-pg clk-mt6761-mm clk-mt6761-cam mtk_gpufreq_mt6761 pvrsrvkm"
 
+# load.sh's groups, in its order; eink and modem one module at a time, in exactly this order
+LOAD_GROUPS="gpu light eink cam keys audio power conn modem sensor"
+group_sets() {
+    case $1 in
+        gpu) echo "${GPU_SET// /,}" ;; light) echo pwm-mtk-disp,leds-mtk-pwm,mt6370-backlight ;;
+        eink) echo "$EINK_ORDER" ;; cam) echo "${CAM_SET// /,}" ;; keys) echo mtk-kpd,mtk-pmic-keys ;;
+        audio) echo "${AUDIO_SET// /,}" ;; power) echo "${POWER_SET// /,}" ;; conn) echo "${CONN_SET// /,}" ;;
+        modem) echo ccci_md_clk ccci_ccif ccci_cldma ;; sensor) echo "${SENSOR_SET// /,}" ;;
+    esac
+}
+
+install_() {
+    local a=/tmp/dev-install g s d
+    rm -rf "$a"; mkdir -p "$a"; rel > "$a/release"; : > "$a/.seen"
+    for g in $LOAD_GROUPS; do
+        : > "$a/$g.load"
+        for s in $(group_sets $g); do    # each module once, in the first group that needs it
+            d=$(stage ${s//,/ } | tail -1) || return 1
+            cp "$d"/*.ko "$a/"; grep -vxF -f "$a/.seen" "$d/modules.load" | tee -a "$a/.seen" >> "$a/$g.load"
+        done
+    done
+    rm "$a/.seen"
+    cp "$T/load.sh" "$T/fixup.sh" "$T/perms.sh" "$W/hwc/hwcomposer.mt6761.so" "$a/"
+    adb_ shell "rm -rf /data/local/tmp/kompakt510" && adb_ push -q "$a" /data/local/tmp/kompakt510 || return 1
+    su_ "rm -rf /data/adb/kompakt510; mv /data/local/tmp/kompakt510 /data/adb/; chown -R 0:0 /data/adb/kompakt510; chmod 700 /data/adb/kompakt510"
+    echo "installed $(ls "$a"/*.ko | wc -l) modules for $(cat "$a/release")"; rm -rf "$a"
+}
+
 sf() {
     adb_ logcat -d | grep -E 'kompakt-hwc|composer@2.1|Abort message|Fatal signal|SurfaceFlinger.*(E|F) |GraphicBufferAllocator|IMGSRV|ion  ' \
         | grep -v 'avc:' | tail -${LINES_MAX:-20} | cut -c1-210
@@ -136,33 +165,15 @@ case $cmd in
     swap) swap "$@" ;;
     wait) wait_ && adb_ shell 'uname -r; cat /proc/uptime' ;;
     gpu) load $GPU_SET | tail -5 ;;
-    up) wait_ || exit 1
-        adb_ push -q "$W/boot/fixup.sh" /data/local/tmp/fixup.sh && su_ "sh /data/local/tmp/fixup.sh" && echo "fixup done"
-        load $GPU_SET > /dev/null 2>&1; echo "gpu: $(su_ 'lsmod | grep -c pvrsrvkm') pvrsrvkm"
-        load pwm-mtk-disp leds-mtk-pwm mt6370-backlight > /dev/null 2>&1; echo "front light: $(su_ 'ls /sys/class/leds | tr "\n" " "; cat /sys/class/leds/lcd-backlight/max_brightness')"
-        su_ 'echo 0 > /metadata/kompakt_eink_boot; rm -f /metadata/kompakt_eink_fallback /metadata/kompakt_eink'   # a failed boot makes the open driver fall back to the closed meink
-        [ -n "${NOEINK:-}" ] || for m in $EINK_ORDER; do load $m > /dev/null 2>&1; done; echo "e-ink: $(su_ 'dmesg | grep -c "open driver started"') started"
-        load $CAM_SET > /dev/null 2>&1
-        load regulator-vibrator > /dev/null 2>&1; echo "vibrator: $(su_ 'ls /sys/class/timed_output 2>&1')"
-        for m in $CONN_SET; do load $m > /dev/null 2>&1; done; su_ 'echo 1 > /dev/wmtWifi'; sleep 3; echo "wifi: $(su_ 'ls /sys/class/net | tr "\n" " "')"
-        for m in ccci_md_clk ccci_ccif ccci_cldma; do load $m > /dev/null 2>&1; sleep 5; done
-        su_ '[ "$(getprop vendor.kompakt.modem)" = 1 ] && start ccci_mdinit'; sleep 20   # it gave up before its drivers existed
-        echo "modem: $(su_ 'getprop gsm.version.baseband')"   # one at a time: all three in one go hung the phone
-        load mtk-kpd mtk-pmic-keys > /dev/null 2>&1; echo "keys: $(su_ 'grep -c "mtk-kpd\|mtk-pmic-keys" /proc/bus/input/devices')"
-        load $AUDIO_SET > /dev/null 2>&1; echo "audio: $(su_ 'cat /proc/asound/cards | head -2 | tr "\n" " "')"
-        load $SENSOR_SET > /dev/null 2>&1; sleep 5
-        su_ 'echo 666 > /sys/class/misc/scp/scp_reset'; sleep 15   # the sensor firmware only answers a restart
-        load $POWER_SET > /dev/null 2>&1; echo "power: $(su_ 'ls /sys/class/power_supply | tr "\n" " "')"
-        adb_ push -q "$W/boot/perms.sh" /data/local/tmp/perms.sh && su_ "sh /data/local/tmp/perms.sh" && echo "perms replayed"
-        su_ 'stop cameraserver; stop camerahalserver; start camerahalserver; start cameraserver; stop media; start media'   # after the drivers and the node permissions; media lists codecs once
-        su_ 'stop vendor.sensors-hal-2-0-multihal; start vendor.sensors-hal-2-0-multihal'; echo "sensors: $(su_ 'ls /sys/class/sensor | tr "\n" " "')"
-        echo "camera: $(su_ 'ls /dev | grep -E "camera|mdp" | tr "\n" " "')"
-        su_ 'stop vendor.light-default; start vendor.light-default'   # it lists no lights until restarted after the LED drivers; the framework must restart too
-        WAIT=6 hwc | tail -4 ;;
+    install) install_ ;;
+    up) wait_ && install_ || exit 1
+        su_ "sh /data/adb/kompakt510/load.sh; sh /data/adb/kompakt510/load.sh late"
+        su_ 'stop cameraserver; stop camerahalserver; start camerahalserver; start cameraserver; stop media; start media; stop vendor.light-default; start vendor.light-default; stop surfaceflinger; stop vendor.hwcomposer-2-1; start vendor.hwcomposer-2-1; start surfaceflinger'
+        su_ 'dmesg | grep kompakt510' | cut -c1-120 ;;
     power) load $POWER_SET > /dev/null 2>&1; su_ 'cd /sys/class/power_supply; for p in *; do echo "$p: $(cat $p/type) $(cat $p/capacity 2>/dev/null)% $(cat $p/status 2>/dev/null) online=$(cat $p/online 2>/dev/null)"; done' ;;
     wifi) for m in $CONN_SET; do load $m 2>&1 | grep -E 'insmod|wmt|WMT|wlan|conn|Oops|BUG|firmware'; done ;;
     eink) for m in $EINK_ORDER; do load $m 2>&1 | grep -E 'insmod|kompakt-eink' ; done; su_ "dmesg | grep -E 'kompakt-eink' | tail -6" | cut -c1-170 ;;
-    perms) adb_ push -q "$W/boot/perms.sh" /data/local/tmp/perms.sh && su_ "sh /data/local/tmp/perms.sh; rm -f /data/local/tmp/perms.sh" && echo "perms replayed" ;;
+    perms) adb_ push -q "$T/perms.sh" /data/local/tmp/perms.sh && su_ "sh /data/local/tmp/perms.sh; rm -f /data/local/tmp/perms.sh" && echo "perms replayed" ;;
     hwc) hwc ;;
     sf) sf ;;
     *) sed -n 2,12p "$0" ;;

@@ -54,6 +54,7 @@ python3 -I "$HERE/boot-modules.py" "$OUT" "$W/stage" "$REL" \
     $BOOT_MODULES
 args=("lib/modules/$REL" "$W/stage/lib/modules/$REL")
 for f in "$W/stage/lib/modules/$REL"/*; do args+=("lib/modules/$REL/$(basename "$f")" "$f"); done
+args+=(overlay.d/kompakt510.rc "$HERE/kompakt510.rc")    # the rest of the drivers at post-fs-data (load.sh)
 python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" "${args[@]}" > /dev/null
 gzip -9 -n -c "$W/rd.new" > "$W/ramdisk"
 mkbootimg --kernel "$OUT/arch/arm64/boot/Image.gz" --ramdisk "$W/ramdisk" \
