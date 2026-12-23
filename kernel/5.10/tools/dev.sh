@@ -168,12 +168,13 @@ case $cmd in
     install) install_ ;;
     up) wait_ && install_ || exit 1
         su_ "sh /data/adb/kompakt510/load.sh; sh /data/adb/kompakt510/load.sh late"
+        "$0" perms
         su_ 'stop cameraserver; stop camerahalserver; start camerahalserver; start cameraserver; stop media; start media; stop vendor.light-default; start vendor.light-default; stop surfaceflinger; stop vendor.hwcomposer-2-1; start vendor.hwcomposer-2-1; start surfaceflinger'
         su_ 'dmesg | grep kompakt510' | cut -c1-120 ;;
     power) load $POWER_SET > /dev/null 2>&1; su_ 'cd /sys/class/power_supply; for p in *; do echo "$p: $(cat $p/type) $(cat $p/capacity 2>/dev/null)% $(cat $p/status 2>/dev/null) online=$(cat $p/online 2>/dev/null)"; done' ;;
     wifi) for m in $CONN_SET; do load $m 2>&1 | grep -E 'insmod|wmt|WMT|wlan|conn|Oops|BUG|firmware'; done ;;
     eink) for m in $EINK_ORDER; do load $m 2>&1 | grep -E 'insmod|kompakt-eink' ; done; su_ "dmesg | grep -E 'kompakt-eink' | tail -6" | cut -c1-170 ;;
-    perms) adb_ push -q "$T/perms.sh" /data/local/tmp/perms.sh && su_ "sh /data/local/tmp/perms.sh; rm -f /data/local/tmp/perms.sh" && echo "perms replayed" ;;
+    perms) adb_ push -q "$T/perms.sh" /data/local/tmp/perms.sh && su_ 'sh /data/local/tmp/perms.sh | while read -r c a f; do [ -e "$f" ] && $c "$a" "$f"; done; rm -f /data/local/tmp/perms.sh' && echo "perms replayed" ;;
     hwc) hwc ;;
     sf) sf ;;
     *) sed -n 2,12p "$0" ;;

@@ -19,9 +19,8 @@ load() {    # <group> [seconds after each module]
 }
 
 if [ "${1:-}" = late ]; then
-    load sensor; sleep 5
+    sleep 5
     echo 666 > /sys/class/misc/scp/scp_reset; sleep 15    # the sensor firmware only answers a restart
-    sh $D/perms.sh
     stop vendor.sensors-hal-2-0-multihal; start vendor.sensors-hal-2-0-multihal    # it found no hubs before the restart
     until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 5; done
     echo 0 > $D/unfinished
@@ -31,9 +30,14 @@ n=$(cat $D/unfinished 2>/dev/null || echo 0)    # boots that never completed: tw
 [ "$n" -ge 2 ] && { log "skipped: $n boots in a row did not complete; echo 0 > $D/unfinished to retry"; exit 0; }
 echo $((n + 1)) > $D/unfinished
 sh $D/fixup.sh
-for g in gpu light eink cam keys audio power conn; do load $g; done
-load modem 5    # before ccci_mdinit starts the modem on boot; one at a time: all three at once hung the phone
-sh $D/perms.sh; log "perms replayed"
+# what init has already run for nodes that are not there yet; it does the later sections itself
+perms=$(sh $D/perms.sh '^on (early-init|init|early-fs|fs|post-fs|late-fs)[[:space:]]*$' |
+    while read -r c a f; do [ -e "$f" ] || echo "$c $a $f"; done)
+for g in gpu light eink cam keys audio power conn sensor; do load $g; done
+[ "$n" = 0 ] && gap= || gap=5    # loading all three at once has hung the phone: after such a boot, one at a time
+load modem $gap    # before ccci_mdinit starts the modem on boot
+echo "$perms" | while read -r c a f; do [ -e "$f" ] && $c "$a" "$f"; done
+log "perms replayed"
 f=$D/hwcomposer.mt6761.so    # the composer, over the vendor's, which wants /dev/mtk_disp_mgr
 chcon u:object_r:vendor_file:s0 $f && mount --bind $f /vendor/lib64/hw/hwcomposer.mt6761.so
 log "composer bound"
