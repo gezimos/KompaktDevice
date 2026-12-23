@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:45:19 -0800
+Subject: [PATCH] arm64: kompakt: build in keys, LEDs and flash, as 4.19
+
+---
+ arch/arm64/configs/kompakt.config | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+index b21306e75..bfa5c4c39 100644
+--- a/arch/arm64/configs/kompakt.config
++++ b/arch/arm64/configs/kompakt.config
+@@ -125,3 +125,14 @@ CONFIG_USB_MTK_HDRC=y
+ CONFIG_CRYPTO_LZO=y
+ CONFIG_ZRAM=y
+ CONFIG_ZSMALLOC=y
++
++# Built in, as 4.19: keys, LEDs, flash
++CONFIG_BACKLIGHT_MT6370=y
++CONFIG_KEYBOARD_MTK_KPD=y
++CONFIG_KEYBOARD_MTK_PMIC=y
++CONFIG_LEDS_MT6370_FLASH=y
++CONFIG_LEDS_MT6370_RGB=y
++CONFIG_LEDS_MTK=y
++CONFIG_MTK_FLASHLIGHT=y
++CONFIG_PWM_MTK_DISP=y
++CONFIG_V4L2_FLASH_LED_CLASS=y

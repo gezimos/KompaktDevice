@@ -5,12 +5,13 @@ The Kompakt on MediaTek's 5.10 BSP (`k61v1_64_bsp_k510`, MT6761), from
 **Boots to Android on the panel; after `dev.sh up`: touch, GPU, e-ink, USB/adb with unplug detection, the
 TEE, front light, vibration, Wi-Fi, Bluetooth, modem, audio, sensors, charger and gauge, fingerprint, camera
 (preview, photo through the hardware JPEG encoder), hardware video encode and decode, vcore and DRAM DVFS,
-and deep sleep plugged and unplugged.** Drivers past first stage are still loaded by hand.
+and deep sleep plugged and unplugged.** In-tree drivers are built in, as 4.19; the out-of-tree ones (GPU,
+connectivity, meink) load from `load.sh` at post-fs-data.
 
 ```
 patches/    the kernel series
 modules/    GPU and connectivity modules, fetched at pinned commits
-tools/      build, meink.ko for 5.10, boot ramdisk modules, backup, one test boot, dev.sh, fixup.sh
+tools/      build, meink.ko for 5.10, backup, one test boot, dev.sh, load.sh, fixup.sh
 hwc/        the display composer (hwcomposer.mt6761.so): SurfaceFlinger's frame into the DRM device
 ```
 
@@ -39,12 +40,10 @@ composer over the vendor's by bind mount and open SELinux (`setenforce 0`) until
 The config is `gki_defconfig`, MediaTek's `k61v1_64_bsp_k510_defconfig`, then `kompakt.config`
 (no LTO, CFI or shadow call stack: the prebuilt `meink.ko` was built without them).
 
-The phone has no vendor_boot ramdisk, but MediaTek's config builds the eMMC, clocks, pinctrl, PMIC
-and regulators as modules, so `try-boot.sh` adds them to the boot ramdisk under `/lib/modules/<release>/`,
-after `mtk_wdt`: LK leaves the watchdog running (about 32 s), so a hang resets the phone.
-`mtk_dramc` and `dvfsrc-opp-mt6761` come right after it, before `mtk-dvfsrc`: they give ATF the DRAM
-speeds and the SPM firmware index, which it needs before `DVFSRC_INIT` (see DVFSRC below). The DVFSRC
-helper, `sspm_v0` and `mtk_qos_legacy` follow `mtk-dvfsrc` in first stage, as 4.19 has them built in.
+The in-tree drivers are built in, as 4.19, so first stage loads no modules. Built in, they keep the
+DVFSRC order (see DVFSRC below): `mtk_dramc` and `dvfsrc-opp-mt6761` probe before `mtk-dvfsrc`, and CPU
+DVFS starts at `late_initcall`, after the helper's kick. The secure OS prints to UART0, so the console stays
+there (`console=ttyS0`, warnings only), as on 4.19; otherwise its clock goes as unused and the TEE stalls.
 Logs come back through ramoops (`0x47c90000`, set by LK on the command line).
 Never write `preloader*`, `lk*`, `nvram`, `nvdata`, `nvcfg`, `protect*`, `proinfo`, `seccfg`, `efuse`,
 `persist`, `md1img*`. The bootloader is locked (`seccfg` lock state 1): fastboot refuses to write, so writes go through
@@ -112,6 +111,9 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0107 | RPMB multi-block access on Microtrust phones, as 4.19, so the driver builds without Trustonic |
 | 0108, 0109 | Console on UART0, as 4.19: the secure OS prints there and stalls once its clock is switched off as unused; warnings and errors only, which saves about 3 s of boot |
 | 0110 | First-stage drivers built in, as 4.19 (Trustonic off, as 4.19); CPU DVFS and PPM wait for the display group |
+| 0111–0114 | zram; keys, LEDs and flash; DCM, cpuidle, power status and PMIC efuse; CCMNI, RPS, conn_md and BTIF: built in, as 4.19 |
+| 0115 | MDP allocates its engine callback table at init: built in, engines register before the CMDQ device probes |
+| 0116 | The rest of the in-tree drivers built in, as 4.19, as one group since they link to each other; headset detection too, which 4.19 kept a module, because the 5.10 codec calls it |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -177,11 +179,13 @@ and falls back after two; reset it after testing.
 - Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
 - Standby: most deep sleeps end within milliseconds, woken by Wi-Fi (`CONN2AP`) or the modem (`CCIF0`).
-- Boot-time loading and policy: modules past first stage, `fixup.sh`, the composer and `setenforce 0`
-  are done by `dev.sh up`. The e-ink driver needs `driver=open` and `meink` loaded first.
+- Boot-time policy: `load.sh` loads the out-of-tree modules from `/data`, runs `fixup.sh`, binds the
+  composer and sets SELinux permissive. The e-ink driver needs `driver=open` and `meink` loaded first.
+- Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint needs `CONFIG_MICROTRUST_TEE_K_IOCTL` and a runtime switch not yet committed, and is
   enabled by hand after each boot.
-- Idle: SODI, SODI3 and deep idle are never entered (blocked by clocks); `mcdi` is not loaded at boot.
+- Idle: SODI is entered now that unused clocks go off at boot; SODI3 and deep idle are not. MediaTek's 5.10 DT
+  gives every idle state a 3,000,000,000 us entry latency (4.19: 600 to 800 us).
 - GPS loads without a fix yet; the always-on display is not ported.
 - `emimpu` fails its probe (no `dram_start`); 4.19 ran without an EMI MPU, so nothing depends on it.
 - Not carried: `nvrom_write`; about 300 flagged Mudita files are unread.

@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:52:54 -0800
+Subject: [PATCH] mdp: allocate the engine callback table at init
+
+Engines register their callbacks from their own init, which can run
+before the CMDQ device probes once both are built in.
+---
+ drivers/misc/mediatek/mdp/cmdq_helper_ext.c | 3 ---
+ drivers/misc/mediatek/mdp/mdp_driver.c      | 6 ++++++
+ 2 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/misc/mediatek/mdp/cmdq_helper_ext.c b/drivers/misc/mediatek/mdp/cmdq_helper_ext.c
+index 90e4a9b00..b999a2c80 100644
+--- a/drivers/misc/mediatek/mdp/cmdq_helper_ext.c
++++ b/drivers/misc/mediatek/mdp/cmdq_helper_ext.c
+@@ -4756,9 +4756,6 @@ void cmdq_core_initialize(void)
+ 
+ 	atomic_set(&cmdq_thread_usage, 0);
+ 
+-	cmdq_group_cb = kcalloc(cmdq_mdp_get_func()->getGroupMax(),
+-		sizeof(struct CmdqCBkStruct), GFP_KERNEL);
+-
+ 	cmdq_wait_queue = kcalloc(max_thread_count, sizeof(*cmdq_wait_queue),
+ 		GFP_KERNEL);
+ 	for (index = 0; index < max_thread_count; index++)
+diff --git a/drivers/misc/mediatek/mdp/mdp_driver.c b/drivers/misc/mediatek/mdp/mdp_driver.c
+index 8b01296d4..4cfe7b6c7 100644
+--- a/drivers/misc/mediatek/mdp/mdp_driver.c
++++ b/drivers/misc/mediatek/mdp/mdp_driver.c
+@@ -1295,6 +1295,12 @@ static int __init cmdq_init(void)
+ 	cmdq_mdp_virtual_function_setting();
+ 	cmdq_mdp_platform_function_setting();
+ 
++	/* engines register their callbacks from their own init, which can run before this probes */
++	cmdq_group_cb = kcalloc(cmdq_mdp_get_func()->getGroupMax(),
++		sizeof(*cmdq_group_cb), GFP_KERNEL);
++	if (!cmdq_group_cb)
++		return -ENOMEM;
++
+ 	status = platform_driver_register(&gCmdqDriver);
+ 	if (status != 0) {
+ 		CMDQ_ERR("Failed to register the CMDQ driver(%d)\n", status);
