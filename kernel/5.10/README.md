@@ -11,7 +11,7 @@ connectivity, meink) load from `load.sh` at post-fs-data.
 ```
 patches/    the kernel series
 modules/    GPU and connectivity modules, fetched at pinned commits
-tools/      build, meink.ko for 5.10, backup, one test boot, dev.sh, load.sh, fixup.sh
+tools/      build, meink.ko for 5.10, backup, one test boot, dev.sh, load.sh, fixup.sh; eink-test/ records every panel transfer through a fixed run and compares two runs
 hwc/        the display composer (hwcomposer.mt6761.so): SurfaceFlinger's frame into the DRM device
 ```
 
