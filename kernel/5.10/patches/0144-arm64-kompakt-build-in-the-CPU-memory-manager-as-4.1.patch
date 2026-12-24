@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 03:10:42 -0800
+Subject: [PATCH] arm64: kompakt: build in the CPU-memory manager, as 4.19
+
+cm_mgr raises the DRAM level as CPU load rises. It was a module nothing
+loaded, so on 5.10 the DRAM level never followed the CPU.
+---
+ arch/arm64/configs/kompakt.config | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+index 1d9a68f18..53415983e 100644
+--- a/arch/arm64/configs/kompakt.config
++++ b/arch/arm64/configs/kompakt.config
+@@ -208,3 +208,5 @@ CONFIG_MTK_CPU_POWER_THROTTLING=y
+ CONFIG_MTK_GPU_POWER_THROTTLING=y
+ CONFIG_MTK_MD_POWER_THROTTLING=y
+ CONFIG_MTK_MDPM_LEGACY_V1=y
++# Built in, as 4.19: the CPU-memory manager, which raises the DRAM level with CPU load
++CONFIG_MTK_CM_MGR_LEGACY=y

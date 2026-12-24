@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 03:19:57 -0800
+Subject: [PATCH] misc: mediatek: dvfsrc: -1 releases the DRAM request, as 4.19
+
+The vendor's init holds DRAM at its top level while booting with
+dvfsrc_req_ddr_opp 0 and lets go with -1. 4.19's helio-dvfsrc took -1;
+this driver parsed an unsigned value and refused it, so with the EMI
+interconnect built in the boot hold stayed: Vcore 0.8 V and DRAM at
+1866 MHz whenever the phone was awake, screen on or off.
+---
+ drivers/misc/mediatek/dvfsrc/dvfsrc-sysfs.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/misc/mediatek/dvfsrc/dvfsrc-sysfs.c b/drivers/misc/mediatek/dvfsrc/dvfsrc-sysfs.c
+index e34bbbbb2..2b443256b 100644
+--- a/drivers/misc/mediatek/dvfsrc/dvfsrc-sysfs.c
++++ b/drivers/misc/mediatek/dvfsrc/dvfsrc-sysfs.c
+@@ -55,19 +55,20 @@ static ssize_t dvfsrc_req_hrtbw_store(struct device *dev,
+ }
+ static DEVICE_ATTR_WO(dvfsrc_req_hrtbw);
+ 
++/* -1 releases the request, as 4.19's helio-dvfsrc took it: the vendor's init sets 0 at boot and -1 after. */
+ static ssize_t dvfsrc_req_ddr_opp_store(struct device *dev,
+ 		struct device_attribute *attr, const char *buf, size_t count)
+ {
+-	u32 val = 0;
++	int val = 0;
+ 	struct mtk_dvfsrc *dvfsrc = dev_get_drvdata(dev);
+ 
+-	if (kstrtou32(buf, 10, &val))
++	if (kstrtoint(buf, 10, &val))
+ 		return -EINVAL;
+ 
+ 	if (!dvfsrc->perf_path)
+ 		return -EINVAL;
+ 
+-	if (val < dvfsrc->num_perf)
++	if (val >= 0 && val < dvfsrc->num_perf)
+ 		icc_set_bw(dvfsrc->perf_path, 0, dvfsrc->perfs_peak_bw[val]);
+ 	else
+ 		icc_set_bw(dvfsrc->perf_path, 0, 0);

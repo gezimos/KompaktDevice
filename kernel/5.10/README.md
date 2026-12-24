@@ -138,6 +138,10 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0139 | No frame delay after a wake: meink held the first frame after an unblank or AOD entry for 250 ms (and an early power-down for a second). Wake key to first image: 540–640 ms before, 277–384 ms after |
 | 0140 | No frame rate cap unless `fps_limit` asks for one: meink slept up to 16 ms after each frame with the screen lock held; the render thread draws the newest frame anyway |
 | 0141 | The end of a pass is noticed within a millisecond: the busy wait slept `msleep(3)`, two 4 ms ticks, and counted 3 ms a loop. The fixed cost of an A2 pass drops from about 24 ms to 16 ms |
+| 0142 | The CPU, GPU and modem power throttling and the modem power meter are built in, as 4.19: modules nothing loaded |
+| 0143 | `dvfsrc_req_ddr_opp -1` releases the DRAM request, as 4.19's helio-dvfsrc took it: the vendor's init holds DRAM at its top level during boot and lets go with -1, which this driver refused, so the hold stayed (Vcore 0.8 V, DRAM 1866 MHz while awake) once the interconnect was built in |
+| 0144 | The CPU-memory manager (cm_mgr) is built in, as 4.19 |
+| 0145 | The EMI and multimedia interconnect providers are built in: cm_mgr's and the camera's bandwidth requests now reach the DVFSRC. Idle with the screen on: Vcore 0.7 V, DRAM 1534 MHz |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -209,7 +213,14 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   enabled by hand after each boot.
 - Known warnings at boot: `/proc/mtk_usb` is created by both the PHY and MUSB drivers; `MAINAF` registers twice
   (a static device and the DT node). Both are MediaTek's and were there before.
-- The EMI interconnect provider (`INTERCONNECT_MTK_EMI`) is not loaded, so DVFSRC bandwidth requests go nowhere.
+- cm_mgr probes and has its bandwidth path, but DRAM stays at 1534 MHz with all four cores busy; 4.19's CPU-to-DRAM
+  coupling is not matched yet. Video recording is untested since the interconnect is built in.
+- Not yet built in: EEM/PTPOD (per-chip CPU voltages, `MTK_PTPOD_LEGACY`), which needs a measured bring-up, and
+  MediaTek's 5.10 performance services, which need its 5.10 scheduler extensions.
+- The vendor's Android 12 power HAL writes 4.19-only nodes (`/proc/perfmgr/boost_ctrl`, `tchbst`), so touch and
+  launch boosts do nothing.
+- A white screen shows between the boot logo and the boot animation, which 4.19 did not do. Likely the open e-ink
+  driver's register setup, which writes a white frame when it starts at post-fs-data; not verified.
 - Idle: SODI is entered now that unused clocks go off at boot; SODI3 and deep idle are not. MediaTek's 5.10 DT
   gives every idle state a 3,000,000,000 us entry latency (4.19: 600 to 800 us).
 - GPS loads without a fix yet; the always-on display is not ported.
