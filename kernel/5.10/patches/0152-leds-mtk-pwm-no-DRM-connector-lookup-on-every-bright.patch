@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:43:29 -0800
+Subject: [PATCH] leds: mtk-pwm: no DRM connector lookup on every brightness
+ change
+
+The front light has no connector and MediaTek's DRM driver has no device here, so
+each change logged an error.
+---
+ drivers/leds/leds-mtk-pwm.c | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/drivers/leds/leds-mtk-pwm.c b/drivers/leds/leds-mtk-pwm.c
+index 0bc3e2e61..cb6ea262c 100644
+--- a/drivers/leds/leds-mtk-pwm.c
++++ b/drivers/leds/leds-mtk-pwm.c
+@@ -39,8 +39,7 @@ struct mt_leds_pwm {
+ static int __maybe_unused led_pwm_get_conn_id(struct mt_led_data *mdev,
+ 		       int flag)
+ {
+-	mdev->conf.connector_id = mtk_drm_get_conn_obj_id_from_idx(mdev->desp.index, flag);
+-	pr_debug("disp_id: %d, get connector id %d", mdev->desp.index, mdev->conf.connector_id);
++	/* a PWM light has no DRM connector */
+ 	return 0;
+ }
+ 
+@@ -51,7 +50,6 @@ static int led_pwm_set(struct mt_led_data *mdev,
+ 		container_of(mdev, struct led_pwm_data, m_led);
+ 	unsigned int max = mdev->conf.max_hw_brightness;
+ 	unsigned long long duty = led_dat->pwmstate.period;
+-	printk("%s enter\n", __func__);
+ 	if (led_dat->max_duty) {
+ 		/* Kompakt: 4.19's square law, max_duty of 4096 at the top level and at least 1 */
+ 		u64 b = clamp(brightness, 0, (int)max);

@@ -146,6 +146,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0147, 0148 | EEM: the preloader's calibration is applied, as 4.19's Picachu; the interrupt is active low; a wrong boot voltage ends in the stock voltages, not an endless loop |
 | 0149 | The DVFSRC devfreq driver is built in: the vendor's power service raises the memory speed through it on an app launch |
 | 0150 | EEM is built in, as 4.19's PTPOD: CPU voltages from this chip's calibration, 0.925 V instead of 1.025 V at 2.0 GHz on the test phone |
+| 0151 | Idle: 4.19's MT6761 residencies (5 ms) instead of the MT6765's (1.5 ms) in MediaTek's merged table, and a wake latency for the last two states, which had 0 and passed every latency limit |
+| 0152 | The front light no longer asks MediaTek's unused DRM driver for a connector on every change, which logged an error each time |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -228,9 +230,6 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 - Video recording is untested since the interconnect is built in.
 - The boot logo stays about 8 s after the boot animation starts: SurfaceFlinger's RenderEngine is busy until its first
   frame, most likely priming its shader cache.
-- `leds-mtk-pwm` asks MediaTek's unused DRM driver for a connector on every front-light change, which logs an error
-  each time (`mtk_drm_get_conn_obj_id_from_idx, invalid drm dev`) and pushes the boot out of dmesg.
-- Idle: SODI is entered now that unused clocks go off at boot; SODI3 too, with the cable out; deep idle is not. MediaTek's 5.10 DT
-  gives every idle state a 3,000,000,000 us entry latency (4.19: 600 to 800 us).
+- Idle: SODI is entered now that unused clocks go off at boot; SODI3 too, with the cable out; deep idle is not.
 - Not carried: `nvrom_write`; about 300 flagged Mudita files are unread.
 - `init.project.rc` loads the 4.19 vendor modules by name; 5.10 rejects them.
