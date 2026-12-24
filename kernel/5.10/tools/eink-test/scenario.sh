@@ -80,7 +80,7 @@ wake() { input keyevent KEYCODE_WAKEUP; idle 20; }
 # Put back what the save below kept; "scenario.sh restore" does only this, after a stopped run.
 restore() {
     put sleep_image_keep 0; put kompakt_wf_dither 0
-    for f in kompakt_wf_a2frames kompakt_wf_a2grey kompakt_wf_gl16trim kompakt_wf_gu16 kompakt_wf_du4; do put $f 0; done
+    for f in kompakt_wf_a2frames kompakt_wf_gu16; do put $f 0; done
     grep -v -e '^waveform_mode=' -e '^tcorr=' $D/saved.einkinfo | while IFS== read f v; do put "$f" "$v"; done
     put eink_temperature "$(sed -n 's/^tcorr=//p' $D/saved.einkinfo)"
     put waveform_mode "$(sed -n 's/^waveform_mode=//p' $D/saved.einkinfo)"
@@ -99,7 +99,7 @@ restore() {
 # ------------------------------------------------------------------ save
 
 SAVE="waveform_mode pixelbits gamma contrast brightness dither_type dither_param timings_mode manual_mode
-kompakt_wf_a2frames kompakt_wf_a2grey kompakt_wf_gl16trim kompakt_wf_gu16 kompakt_wf_du4 kompakt_wf_dither
+kompakt_wf_a2frames kompakt_wf_gu16 kompakt_wf_dither
 kompakt_wf_dither_cut kompakt_wf_dither_light kompakt_wf_dither_edge kompakt_wf_dither_step
 sleep_image_defer sleep_image_keep sleep_image_mode"
 for f in $SAVE; do echo "$f=$(cat $E/$f)" >> $D/saved.einkinfo; done
@@ -156,19 +156,15 @@ for d in 1 2 3 4 0; do step "dither-$d"; put kompakt_wf_dither $d; idle; done
 
 mode fast
 step a2frames-5; put kompakt_wf_a2frames 5; page fine; put kompakt_wf_a2frames 0; page grey
-step a2grey; put kompakt_wf_a2grey 1; page fine; put kompakt_wf_a2grey 0; page grey
 mode quality
-step gl16trim-8; put kompakt_wf_gl16trim 8; page fine; put kompakt_wf_gl16trim 0; page grey
 step gu16; put kompakt_wf_gu16 1; page fine; put kompakt_wf_gu16 0; page grey
 for w in DU2 DU4 GC16; do step "wf-$w"; put waveform_mode $w; idle; page fine; page grey; done
-step du4; put waveform_mode DU2; put kompakt_wf_du4 1; page fine; put kompakt_wf_du4 0; page grey
 mode quality
 
 for t in 7 18 0; do step "tcorr-$t"; put eink_temperature $t; page fine; page grey; done
 
 step clear-black; put clear 0; idle
 step clear-white; put clear 1; idle
-step clean; echo 1 > $E/kompakt_clean; idle 20
 
 step suspend
 echo kompakt_einktest > /sys/power/wake_unlock

@@ -25,7 +25,7 @@ def tables(run):
     upload directly followed by a dial line belongs to those dials."""
     t, dial, last = defaultdict(set), '?', None
     for line in open(run + '/dmesg.log', errors='replace'):
-        m = re.search(r'kompakt-wf: (gu16=\d+ du4=\d+ a2frames=\d+ gl16trim=\d+)', line)
+        m = re.search(r'kompakt-wf: ([^,]+), \d+ record', line)
         if m:
             dial = m.group(1)
             if last:
