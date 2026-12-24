@@ -37,5 +37,8 @@ log "perms replayed"
 f=$D/hwcomposer.mt6761.so    # the composer, over the vendor's, which wants /dev/mtk_disp_mgr
 chcon u:object_r:vendor_file:s0 $f && mount --bind $f /vendor/lib64/hw/hwcomposer.mt6761.so
 log "composer bound"
+f=$D/powercontable.xml    # the power service's launch boost goes to the standard uclamp node, not 4.19's /proc/perfmgr
+sed 's|/proc/perfmgr/boost_ctrl/eas_ctrl/perf_ta_uclamp_min|/dev/cpuctl/top-app/cpu.uclamp.min|' /vendor/etc/powercontable.xml > $f
+chcon u:object_r:vendor_configs_file:s0 $f && mount --bind $f /vendor/etc/powercontable.xml
 setenforce 0    # the composer and the 5.10 nodes have no policy yet
 log "done"
