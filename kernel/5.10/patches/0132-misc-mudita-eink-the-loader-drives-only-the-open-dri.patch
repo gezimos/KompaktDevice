@@ -1,0 +1,1396 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:40:41 -0800
+Subject: [PATCH] misc: mudita: eink: the loader drives only the open driver
+
+With the open driver always the one drawing, the loader calls it
+directly instead of looking it up and branching on who owns the panel.
+What only ever ran with meink drawing goes: the patches into meink's
+code (the event queue guard, the redraw dither, the vtable copy with
+the upload repair and the waveform logger), the reads of meink's objects
+(the skip-clear flag, the tone curve, the A2 grey depth), and the
+newest-frame latch thread that was only started for meink. The sleep
+picture and the waveform transforms work on the open driver's copies,
+so plain copies replace the writes through module memory aliases.
+---
+ .../misc/mudita/eink_loader/kompakt_eink.c    |   6 -
+ .../misc/mudita/eink_loader/kompakt_eink.h    |   5 +-
+ drivers/misc/mudita/eink_loader/loader.c      | 969 +-----------------
+ 3 files changed, 57 insertions(+), 923 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index ad70399b8..1b18e142a 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -1924,11 +1924,6 @@ static const EinkCallbackTable_t kd_table = {
+ 
+ /* ---------------------------------------------------- what the loader uses */
+ 
+-static int op_is_open(void)
+-{
+-    return 1;
+-}
+-
+ static void op_skip_next_clear(void)
+ {
+     kr.skip_clear = 1;
+@@ -2021,7 +2016,6 @@ static int op_stale(void)
+ }
+ 
+ static const struct kompakt_eink_ops kd_ops_open = {
+-    .is_open = op_is_open,
+     .frame = kd_frame,
+     .skip_next_clear = op_skip_next_clear,
+     .want_next_clear = op_want_next_clear,
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.h b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+index ff6bfbeea..c38039a4d 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.h
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+@@ -1,7 +1,6 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+ /*
+  * Kompakt: what the open e-ink driver (kompakt_eink.ko) offers the loader.
+- * The loader finds it with symbol_get(), so it still loads without it.
+  */
+ #ifndef KOMPAKT_EINK_H
+ #define KOMPAKT_EINK_H
+@@ -9,8 +8,6 @@
+ #include <linux/types.h>
+ 
+ struct kompakt_eink_ops {
+-    /* 1 while the open driver owns the panel, 0 when meink does */
+-    int (*is_open)(void);
+     /* mtkfb's frame entry, in place of meink's eink_update_screen */
+     int (*frame)(void *argb);
+     /* the next manual switch to a fast waveform skips its clear */
+@@ -23,7 +20,7 @@ struct kompakt_eink_ops {
+     void (*lut_begin)(void);
+     void (*lut_end)(int changed);
+     /* the table and pictures (0 logo, 1 lock screen, 2 battery flat, 3 power off) the open driver
+-     * draws with when it read them from meink.ko; NULL when it uses meink's memory */
++     * draws with, read from meink.ko */
+     u8 *(*lut)(void);
+     u8 *(*picture)(int which);
+     /* the 8-bit grey transfer (gamma, contrast, brightness) frames go through, 256 entries */
+diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
+index ac15d0f7f..bb0f4a3f5 100644
+--- a/drivers/misc/mudita/eink_loader/loader.c
++++ b/drivers/misc/mudita/eink_loader/loader.c
+@@ -49,12 +49,6 @@ do {    if (x) break;                                                   \
+  * not know it, so the read-back keeps the old mode. See docs/E-inkdriver.md.
+  */
+ #define KOMPAKT_AUTO_NAME "KAUTO"
+-/* Kompakt: meink's render object ([1] of the Meink handle) and its one-shot "skip the switch clear" flag. */
+-#define KOMPAKT_MEINK_RENDER     0x8
+-#define KOMPAKT_RENDER_SKIP_CLEAR 0x244
+-/* Kompakt: meink display +0x88 is its EinkImage; +0x300 there is the 8-bit grey transfer. */
+-#define KOMPAKT_DISP_IMAGE       0x88
+-#define KOMPAKT_IMAGE_LUT8       0x300
+ 
+ /* Kompakt: ordered (Bayer) dithering in the loader instead of meink's Floyd-Steinberg. */
+ #define KOMPAKT_FB_W     480
+@@ -64,7 +58,6 @@ static int kompakt_dither;              /* kompakt_wf_dither: 0 meink FS, 1 Baye
+ static int kompakt_dither_req;          /* the dither type last asked for, by the app or Auto */
+ static bool kompakt_bayer_on;
+ static bool kompakt_wf_auto_on;         /* Auto is on: A2 no shorter than the band's own */
+-static bool kompakt_fg_live;            /* the waveform uploaded last is fast grey: frames go out as 16 codes */
+ static bool kompakt_tone_fast;          /* Auto moving: dither on Fast + dither's curve, not the mode's */
+ static bool kompakt_plain;              /* Auto moving with Normal: plain diffusion, no grid */
+ static u8 *kompakt_bayer_buf;
+@@ -170,28 +163,8 @@ static const u8 kompakt_bayer4[16] = {
+ };
+ 
+ 
+-/* Kompakt: the open driver, when kompakt_eink.ko is loaded; it never unloads, so the reference is kept. */
+-static const struct kompakt_eink_ops *kompakt_ops(void)
+-{
+-    static const struct kompakt_eink_ops *ops;
+-    static bool looked;
+-
+-    if (!looked) {
+-        const struct kompakt_eink_ops *(*get)(void) = symbol_get(kompakt_eink_get_ops);
+-
+-        ops = get ? get() : NULL;
+-        looked = true;
+-    }
+-    return ops;
+-}
+-
+-/* The open driver owns the panel: meink's objects are not there to touch. */
+-static bool kompakt_open(void)
+-{
+-    const struct kompakt_eink_ops *ops = kompakt_ops();
+-
+-    return ops && ops->is_open && ops->is_open();
+-}
++/* Kompakt: the open driver draws; what it offers the loader. */
++static const struct kompakt_eink_ops *kops;
+ 
+ extern void eink_auto_enable(int on, void (*apply)(int state));
+ extern int  eink_auto_state(void);
+@@ -316,28 +289,17 @@ static void kompakt_bayer_thresholds(void)
+ }
+ 
+ /*
+- * The mode's tone curve: meink's 8-bit transfer, or the open driver's copy of it.
+- * meink applies it to the grey before its own dither, so ours has to as well, or
+- * every grey comes out lighter than in Normal and text thinner. Identity without one.
++ * The mode's tone curve, the open driver's 8-bit transfer. The driver applies it to
++ * the grey before its own dither, so ours has to as well, or every grey comes out
++ * lighter than in Normal and text thinner.
+  */
+ static void kompakt_tone(u8 *t)
+ {
+-    const struct kompakt_eink_ops *ops = kompakt_ops();
+-    const u8 *src = NULL;
+-    u8 *display, *img;
++    const u8 *src = kops->tone();
+     unsigned int i;
+ 
+-    if (kompakt_open()) {
+-        if (ops->tone)
+-            src = ops->tone();
+-    } else if (g_einkData.einkDrv) {
+-        display = *(u8 **)g_einkData.einkDrv;
+-        img = display ? *(u8 **)(display + KOMPAKT_DISP_IMAGE) : NULL;
+-        if (img)
+-            src = img + KOMPAKT_IMAGE_LUT8;
+-    }
+     for (i = 0; i < 256; i++)
+-        t[i] = src ? READ_ONCE(src[i]) : i;
++        t[i] = READ_ONCE(src[i]);
+     /* Fast + dither's curve: gamma 0.50 (v squared) and contrast 1.2, as meink builds it. */
+     if (READ_ONCE(kompakt_tone_fast))
+         for (i = 0; i < 256; i++)
+@@ -495,38 +457,6 @@ static void *kompakt_bayer(const void *src)
+     return kompakt_bayer_buf;
+ }
+ 
+-/*
+- * Fast grey's frame: each grey to one of 16 codes (k * 17, which meink's 4-bit
+- * path turns back into k with the mode's identity curve), blue noise choosing
+- * between the two nearest, so a grey between the table's levels is a mix of both.
+- */
+-static void *kompakt_grey16(const void *src)
+-{
+-    const u32 *in = src;
+-    u32 *out;
+-    unsigned int x, y;
+-
+-    if (!kompakt_bayer_buf)
+-        kompakt_bayer_buf = vmalloc(KOMPAKT_FB_BYTES);
+-    if (!kompakt_bayer_buf)
+-        return NULL;
+-    out = (u32 *)kompakt_bayer_buf;
+-    for (y = 0; y < KOMPAKT_FB_H; y++) {
+-        const u8 *row = kompakt_blue64 + (y & 63) * 64;
+-
+-        for (x = 0; x < KOMPAKT_FB_W; x++, in++, out++) {
+-            u32 p = *in;
+-            unsigned int g = ((p & 0xff) + ((p >> 8) & 0xff) + ((p >> 16) & 0xff)) / 3;
+-            unsigned int v = g * 15, k = v / 255;
+-
+-            if (v % 255 > row[x & 63])
+-                k++;
+-            *out = (p & 0xff000000) | (k * 17 * 0x010101u);
+-        }
+-    }
+-    return kompakt_bayer_buf;
+-}
+-
+ /* Each pixel to pure black or white on its toned grey, as meink's 1 bpp path cuts it. */
+ static void *kompakt_mono(const void *src)
+ {
+@@ -589,17 +519,10 @@ static void *kompakt_clean_frame(const void *src)
+     return kompakt_mono(src);
+ }
+ 
+-/* A switch to a fast type clears black then white first; meink skips that once when this is set. */
++/* A switch to a fast type clears black then white first; the driver skips that once when this is set. */
+ static void kompakt_skip_clear(void)
+ {
+-    if (kompakt_open()) {
+-        kompakt_ops()->skip_next_clear();
+-    } else {
+-        u8 *render = *(u8 **)((u8 *)g_einkData.einkDrv + KOMPAKT_MEINK_RENDER);
+-
+-        if (render)
+-            WRITE_ONCE(*(u32 *)(render + KOMPAKT_RENDER_SKIP_CLEAR), 1);
+-    }
++    kops->skip_next_clear();
+ }
+ 
+ /*
+@@ -1256,14 +1179,12 @@ static ssize_t refresh_time_store(struct device *dev,
+ }
+ 
+ /*
+- * Kompakt: the sleep screen. sleep_image replaces meink's
+- * cImageMuditaLockScreen_map; a write takes effect only once all
++ * Kompakt: the sleep screen. sleep_image replaces the open driver's lock
++ * screen picture, meink.ko's cImageMuditaLockScreen_map; a write takes effect only once all
+  * SLEEPIMG_BYTES arrive in order from offset 0. sleep_image_stock reads
+  * Mudita's original. Keep sleep_image a prefix of sleep_image_stock: one
+  * genfscon line labels both. See docs/Images.md.
+  */
+-#define SLEEPIMG_MODULE "meink"
+-#define SLEEPIMG_SYMBOL "cImageMuditaLockScreen_map"
+ #define SLEEPIMG_BYTES  (480 * 800 * 4)
+ 
+ static DEFINE_MUTEX(sleepimg_mutex);
+@@ -1271,126 +1192,14 @@ static u8 *sleepimg_stage;
+ static size_t sleepimg_staged;
+ static u8 *sleepimg_orig;
+ 
+-/* A meink symbol at least min_size long inside its core, or 0.
+- * Caller holds a reference.
+- */
+-static unsigned long meink_symbol(struct module *mod, const char *name,
+-                                  unsigned long min_size)
+-{
+-    struct mod_kallsyms *ks;
+-    unsigned long addr = 0;
+-    unsigned int i;
+-
+-    preempt_disable();
+-    ks = rcu_dereference_sched(mod->kallsyms);
+-    for (i = 0; i < ks->num_symtab; i++) {
+-        const Elf_Sym *sym = &ks->symtab[i];
+-
+-        if (sym->st_size < min_size || strcmp(ks->strtab + sym->st_name, name))
+-            continue;
+-        if (within_module_core(sym->st_value, mod) &&
+-            within_module_core(sym->st_value + min_size - 1, mod))
+-            addr = sym->st_value;
+-        break;
+-    }
+-    preempt_enable();
+-    return addr;
+-}
+-
+-/* meink, pinned until the caller's module_put, or NULL. */
+-static struct module *meink_get(void)
+-{
+-    struct module *mod;
+-
+-    mutex_lock(&module_mutex);
+-    mod = find_module(SLEEPIMG_MODULE);
+-    if (mod && (mod->state != MODULE_STATE_LIVE || !try_module_get(mod)))
+-        mod = NULL;
+-    mutex_unlock(&module_mutex);
+-    return mod;
+-}
+-
+-/* The live array, with meink pinned until the caller's module_put. */
+-static u8 *sleepimg_find(struct module **owner)
+-{
+-    struct module *mod;
+-    unsigned long addr = 0;
+-
+-    *owner = NULL;
+-    /* Kompakt: the open driver keeps its own copy, read from meink.ko */
+-    if (kompakt_open() && kompakt_ops()->picture && kompakt_ops()->picture(1))
+-        return kompakt_ops()->picture(1);
+-    mod = meink_get();
+-    if (mod) {
+-        addr = meink_symbol(mod, SLEEPIMG_SYMBOL, SLEEPIMG_BYTES);
+-        if (addr)
+-            *owner = mod;
+-        else
+-            module_put(mod);
+-    }
+-
+-    /* Ratelimited: a read arrives a page at a time. */
+-    if (!addr)
+-        pr_err_ratelimited("kompakt-sleepimg: %s not found in %s\n",
+-                           SLEEPIMG_SYMBOL, SLEEPIMG_MODULE);
+-    return (u8 *)addr;
+-}
+-
+-/* Copy into read-only module memory through a writable alias of its pages. */
+-static int sleepimg_poke(u8 *dst, const u8 *src, size_t len)
+-{
+-    unsigned long base = (unsigned long)dst & PAGE_MASK;
+-    size_t off = (unsigned long)dst - base;
+-    unsigned int n = DIV_ROUND_UP(off + len, PAGE_SIZE);
+-    struct page **pages;
+-    unsigned int i;
+-    u8 *alias;
+-    int ret = 0;
+-
+-    pages = kmalloc_array(n, sizeof(*pages), GFP_KERNEL);
+-    if (!pages)
+-        return -ENOMEM;
+-    for (i = 0; i < n; i++) {
+-        pages[i] = vmalloc_to_page((void *)(base + i * PAGE_SIZE));
+-        if (!pages[i]) {
+-            ret = -EFAULT;
+-            goto out;
+-        }
+-    }
+-    alias = vmap(pages, n, VM_MAP, PAGE_KERNEL);
+-    if (!alias) {
+-        ret = -ENOMEM;
+-        goto out;
+-    }
+-    /* Prove the alias shows the target before writing anything through it. */
+-    if (memcmp(alias + off, dst, 64)) {
+-        pr_err("kompakt-sleepimg: alias does not map the array\n");
+-        ret = -EFAULT;
+-    } else {
+-        memcpy(alias + off, src, len);
+-    }
+-    vunmap(alias);
+-out:
+-    kfree(pages);
+-    return ret;
+-}
+-
+ static ssize_t sleep_image_read(struct file *filp, struct kobject *kobj,
+                                 struct bin_attribute *attr, char *buf,
+                                 loff_t off, size_t count)
+ {
+-    struct module *owner;
+-    u8 *img;
+-
+     if (off >= SLEEPIMG_BYTES)
+         return 0;
+     count = min_t(size_t, count, SLEEPIMG_BYTES - off);
+-    img = sleepimg_find(&owner);
+-    if (!img)
+-        return -ENODEV;
+-    memcpy(buf, img + off, count);
+-    if (owner)
+-        module_put(owner);
++    memcpy(buf, kops->picture(1) + off, count);
+     return count;
+ }
+ 
+@@ -1398,10 +1207,8 @@ static ssize_t sleep_image_write(struct file *filp, struct kobject *kobj,
+                                  struct bin_attribute *attr, char *buf,
+                                  loff_t off, size_t count)
+ {
+-    struct module *owner;
+     ssize_t ret = count;
+-    u8 *img;
+-    int err;
++    u8 *img = kops->picture(1);
+ 
+     if (off >= SLEEPIMG_BYTES || count > SLEEPIMG_BYTES - off)
+         return -EFBIG;
+@@ -1426,26 +1233,18 @@ static ssize_t sleep_image_write(struct file *filp, struct kobject *kobj,
+     if (sleepimg_staged < SLEEPIMG_BYTES)
+         goto out;
+ 
+-    img = sleepimg_find(&owner);
+-    if (!img) {
+-        ret = -ENODEV;
++    /* Nothing has written the picture yet this boot, so it is Mudita's. */
++    if (!sleepimg_orig) {
++        sleepimg_orig = vmalloc(SLEEPIMG_BYTES);
++        if (sleepimg_orig)
++            memcpy(sleepimg_orig, img, SLEEPIMG_BYTES);
++    }
++    if (!sleepimg_orig) {
++        ret = -ENOMEM;
+     } else {
+-        /* Nothing has written the array yet this boot, so it is Mudita's. */
+-        if (!sleepimg_orig) {
+-            sleepimg_orig = vmalloc(SLEEPIMG_BYTES);
+-            if (sleepimg_orig)
+-                memcpy(sleepimg_orig, img, SLEEPIMG_BYTES);
+-        }
+-        err = sleepimg_orig ? sleepimg_poke(img, sleepimg_stage, SLEEPIMG_BYTES)
+-                            : -ENOMEM;
+-        if (owner)
+-            module_put(owner);
+-        if (err)
+-            ret = err;
+-        else
+-            pr_info("kompakt-sleepimg: sleep screen replaced\n");
+-        if (!err && kompakt_open() && kompakt_ops()->sleep_written)
+-            kompakt_ops()->sleep_written();
++        memcpy(img, sleepimg_stage, SLEEPIMG_BYTES);
++        pr_info("kompakt-sleepimg: sleep screen replaced\n");
++        kops->sleep_written();
+     }
+     vfree(sleepimg_stage);
+     sleepimg_stage = NULL;
+@@ -1477,29 +1276,25 @@ static ssize_t sleep_image_stock_read(struct file *filp, struct kobject *kobj,
+ 
+ static BIN_ATTR(sleep_image, S_IWUSR|S_IWGRP | S_IRUGO, sleep_image_read, sleep_image_write, SLEEPIMG_BYTES);
+ 
+-/* Kompakt: sleep_image_repaint paints a newly written sleep_image on the sleeping panel; open driver only. */
++/* Kompakt: sleep_image_repaint paints a newly written sleep_image on the sleeping panel. */
+ static ssize_t sleep_image_repaint_store(struct device *dev, struct device_attribute *attr,
+                                    const char *buf, size_t count)
+ {
+     int err;
+ 
+-    if (!kompakt_open() || !kompakt_ops()->sleep_repaint)
+-        return -ENODEV;
+-    err = kompakt_ops()->sleep_repaint();
++    err = kops->sleep_repaint();
+     return err ? err : count;
+ }
+ static DEVICE_ATTR(sleep_image_repaint, S_IWUSR|S_IWGRP, NULL, sleep_image_repaint_store);
+ 
+ /* Kompakt: sleep_image_page paints a newly written sleep_image over the page E-reader mode kept
+- * (the reading app's next page, turned while locked); open driver only. */
++ * (the reading app's next page, turned while locked). */
+ static ssize_t sleep_image_page_store(struct device *dev, struct device_attribute *attr,
+                                 const char *buf, size_t count)
+ {
+     int err;
+ 
+-    if (!kompakt_open() || !kompakt_ops()->sleep_page)
+-        return -ENODEV;
+-    err = kompakt_ops()->sleep_page();
++    err = kops->sleep_page();
+     return err ? err : count;
+ }
+ static DEVICE_ATTR(sleep_image_page, S_IWUSR|S_IWGRP, NULL, sleep_image_page_store);
+@@ -1517,10 +1312,8 @@ static ssize_t sleep_image_defer_store(struct device *dev, struct device_attribu
+ 
+     if (kstrtouint(buf, 10, &v) || v > 1)
+         return -EINVAL;
+-    if (!kompakt_open() || !kompakt_ops()->sleep_defer)
+-        return v ? -ENODEV : count;
+     WRITE_ONCE(kompakt_sleep_defer, v);
+-    kompakt_ops()->sleep_defer(v);
++    kops->sleep_defer(v);
+     return count;
+ }
+ static DEVICE_ATTR(sleep_image_defer, S_IWUSR|S_IWGRP | S_IRUGO, sleep_image_defer_show, sleep_image_defer_store);
+@@ -1538,10 +1331,8 @@ static ssize_t sleep_image_keep_store(struct device *dev, struct device_attribut
+ 
+     if (kstrtouint(buf, 10, &v) || v > 1)
+         return -EINVAL;
+-    if (!kompakt_open() || !kompakt_ops()->sleep_keep)
+-        return v ? -ENODEV : count;
+     WRITE_ONCE(kompakt_sleep_keep, v);
+-    kompakt_ops()->sleep_keep(v);
++    kops->sleep_keep(v);
+     return count;
+ }
+ static DEVICE_ATTR(sleep_image_keep, S_IWUSR|S_IWGRP | S_IRUGO, sleep_image_keep_show, sleep_image_keep_store);
+@@ -1559,16 +1350,14 @@ static ssize_t sleep_image_mode_store(struct device *dev, struct device_attribut
+ 
+     if (kstrtouint(buf, 10, &v) || v > 1)
+         return -EINVAL;
+-    if (!kompakt_open() || !kompakt_ops()->sleep_mode)
+-        return v ? -ENODEV : count;
+     WRITE_ONCE(kompakt_sleep_mode, v);
+-    kompakt_ops()->sleep_mode(v);
++    kops->sleep_mode(v);
+     return count;
+ }
+ static DEVICE_ATTR(sleep_image_mode, S_IWUSR|S_IWGRP | S_IRUGO, sleep_image_mode_show, sleep_image_mode_store);
+ static BIN_ATTR(sleep_image_stock, S_IRUGO, sleep_image_stock_read, NULL, SLEEPIMG_BYTES);
+ 
+-/* Kompakt: opt-in waveform transforms, written into meink's LUT records, which it copies into every 0x21 upload. */
++/* Kompakt: opt-in waveform transforms, written into the open driver's copy of meink.ko's LUT records, which it sends in every 0x21 upload. */
+ #define WF_REC            0x4141          /* N, 0x21 frames, 0x20 table, 0x22 table */
+ #define WF_BANDS          14
+ #define WF_NREC           (5 * WF_BANDS)  /* INIT, A2, DU2, GL16, GC16 */
+@@ -1578,19 +1367,6 @@ static BIN_ATTR(sleep_image_stock, S_IRUGO, sleep_image_stock_read, NULL, SLEEPI
+ #define WF_STOCK_CRC      0x81560321      /* crc32_le(0) of Mudita's meink_lut_value */
+ #define WF_A2_STOCK_N     7
+ #define WF_A2_SHORT_N     5
+-#define WF_VT_BYTES       0xd0            /* einkEd043wc5Fn */
+-#define WF_VT_SETWF       (0x58 / sizeof(void *))
+-#define WF_VT_WRITE       (0x38 / sizeof(void *))   /* einkEd043wc5_writeImage */
+-#define WF_VT_WRITEPART   (0x40 / sizeof(void *))   /* einkEd043wc5_writePartialImage */
+-#define WF_VT_OPEN        (0x10 / sizeof(void *))   /* einkEd043wc5_open */
+-#define WF_VT_CLEAR       (0x48 / sizeof(void *))   /* einkEd043wc5_clear */
+-#define WF_DISP_VT        0x08
+-#define WF_DISP_API_MUTEX 0x10
+-#define WF_DISP_WAVEFORM  0x90
+-#define WF_DISP_BPP       0xa8            /* meink sets it from the waveform; pixelbits writes are a no-op */
+-#define WF_MEINK_OPEN     0x4c
+-#define WF_DISP_BUFFERING 0xc0            /* the display's EinkBuffering */
+-#define WF_BUF_MUTEX      0x30            /* its mutex, taken for every upload */
+ 
+ #define WF_GU16           0x1
+ #define WF_A2GREY         0x2
+@@ -1874,109 +1650,21 @@ static unsigned int wf_build(u8 *out, const u8 *stock, const u8 *cls,
+     return done;
+ }
+ 
+-static unsigned int wf_band(int t)
+-{
+-    static const int top[] = { 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 38, 43, 50 };
+-    unsigned int i;
+-
+-    for (i = 0; i < ARRAY_SIZE(top); i++)
+-        if (t < top[i])
+-            return i;
+-    return 8;                                   /* meink wraps 50 and over to band 8 */
+-}
+-
+-static unsigned int wf_group(int effective)
+-{
+-    switch (effective) {
+-    case 1: return WF_INIT;
+-    case 2: return WF_A2;
+-    case 3: return WF_DU2;
+-    case 6: return WF_GL16;
+-    default: return WF_GC16;
+-    }
+-}
+-
+ static DEFINE_MUTEX(wf_mutex);
+ static unsigned int wf_flags;
+ /* Kompakt: flags written while asleep, uploaded by kompakt_wf_wake after the unblank. Under wf_mutex. */
+ static bool wf_wake_pending;
+ static unsigned int wf_wake_flags;
+-static struct module *wf_owner;
+-static u8 *wf_live;                             /* meink_lut_value */
++static u8 *wf_live;                             /* the open driver's meink_lut_value */
+ static u8 *wf_stock;                            /* its stock bytes */
+ static u8 wf_class[WF_NREC];
+ static u8 wf_done[WF_NREC];
+-static void *wf_vt_stock;                       /* einkEd043wc5Fn */
+-static void *wf_vt_copy[WF_VT_BYTES / sizeof(void *)];
+-static int (*wf_vt_orig)(void *display, int type);
+-static int (*wf_vt_write_orig)(void *display, void *image);
+-static int (*wf_vt_writepart_orig)(void *display, void *image, unsigned long a, unsigned long b);
+-static int (*wf_vt_open_orig)(void *display, void *arg);
+-static int (*wf_vt_clear_orig)(void *display, int colour);
+-static int (*wf_buf_release)(void *buffering);
+-static int (*wf_lock_session)(void *display);
+-static int (*wf_unlock_session)(void *display);
+-static int (*wf_get_waveform)(void *display);
+-static int (*wf_set_waveform)(void *display, int type);
+-static int *wf_temp_raw, *wf_temp_corr;
+-
+-/* Runs inside meink's set-waveform, under its display mutex: one line per upload. */
+-static int wf_set_waveform_hook(void *display, int type)
+-{
+-    int ret = wf_vt_orig(display, type);
+-    int t = READ_ONCE(*wf_temp_raw) + READ_ONCE(*wf_temp_corr);
+-    unsigned int group = wf_group(*(int *)((u8 *)display + WF_DISP_WAVEFORM));
+-    unsigned int idx = group * WF_BANDS + wf_band(t);
+-    unsigned int done = READ_ONCE(wf_done[idx]);
+-    const u8 *rec = wf_live + idx * WF_REC;
+-
+-    /* Kompakt: a2grey needs grey input, and meink pairs A2 with 1 bpp; lift it to 4, the GL16 data path. */
+-    if (ret == 0 && group == WF_A2 && (done & WF_A2GREY))
+-        WRITE_ONCE(*(u32 *)((u8 *)display + WF_DISP_BPP), 4);
+-    /* Kompakt: so does fast grey, from DU2's 2 bpp; the frame hook then dithers to its 16 codes. */
+-    if (ret == 0 && group == WF_DU2 && (done & WF_FG))
+-        WRITE_ONCE(*(u32 *)((u8 *)display + WF_DISP_BPP), 4);
+-    WRITE_ONCE(kompakt_fg_live, ret == 0 && group == WF_DU2 && (done & WF_FG));
+-
+-    /* crc and length match the lutd= field of refresh_time when this record went out */
+-    pr_info("kompakt-wf: upload %s band %u N=%u crc=%08x/%u%s%s%s%s%s%s%s%s ask=%u\n", wf_name[group],
+-            idx % WF_BANDS, rec[0], crc32_le(0, rec, rec[0] * WF_FRAME + 0x41),
+-            rec[0] * WF_FRAME + 0x41,
+-            done ? "" : " stock", done & WF_GU16 ? " gu16" : "", done & WF_DU4 ? " du4" : "",
+-            done & WF_FG ? " fgrey" : "", done & WF_A2MOVE ? " a2move" : "",
+-            done & WF_CLEAN ? " clean" : "", done & WF_GL16TRIM ? " gl16trim" : "",
+-            done & WF_A2GREY ? (done & WF_A2SHORT ? " a2grey a2frames" : " a2grey")
+-                             : (done & WF_A2SHORT ? " a2frames" : ""),
+-            group == WF_A2 ? WF_A2N(READ_ONCE(wf_flags)) : 0);  /* the Fast count asked for; N is what the band gives */
+-    return ret;
+-}
+-
+-/* Find meink's table and entry points and snapshot the stock blob; wf_mutex held. */
++/* The open driver's table; snapshot the stock blob. wf_mutex held. */
+ static int wf_attach(void)
+ {
+-    struct module *mod = meink_get();
+     unsigned int i;
+ 
+-    if (!mod)
+-        return -ENODEV;
+-    wf_live = (u8 *)meink_symbol(mod, "meink_lut_value", WF_BLOB);
+-    /* Kompakt: the open driver draws from its own copy, read from meink.ko */
+-    if (kompakt_open() && kompakt_ops()->lut && kompakt_ops()->lut())
+-        wf_live = kompakt_ops()->lut();
+-    wf_vt_stock = (void *)meink_symbol(mod, "einkEd043wc5Fn", WF_VT_BYTES);
+-    wf_vt_orig = (void *)meink_symbol(mod, "einkEd043wc5_setWaveformType", 4);
+-    wf_lock_session = (void *)meink_symbol(mod, "EinkDisplayLockSession", 4);
+-    wf_unlock_session = (void *)meink_symbol(mod, "EinkDisplayUnlockSession", 4);
+-    wf_get_waveform = (void *)meink_symbol(mod, "EinkDisplayGetWaveformType", 4);
+-    wf_set_waveform = (void *)meink_symbol(mod, "EinkDisplaySetWaveformType", 4);
+-    wf_temp_raw = (int *)meink_symbol(mod, "ed043wc5LastTemperatureMeasure", 4);
+-    wf_temp_corr = (int *)meink_symbol(mod, "ed043wc5TemperatureCorrection", 4);
+-    if (!wf_live || !wf_vt_stock || !wf_vt_orig || !wf_lock_session ||
+-        !wf_unlock_session || !wf_get_waveform || !wf_set_waveform ||
+-        !wf_temp_raw || !wf_temp_corr) {
+-        pr_err("kompakt-wf: meink symbols not found, transforms off\n");
+-        goto fail;
+-    }
++    wf_live = kops->lut();
+     wf_stock = vmalloc(WF_BLOB);
+     if (!wf_stock)
+         goto fail;
+@@ -1991,122 +1679,23 @@ static int wf_attach(void)
+             pr_warn("kompakt-wf: record %u reads as %s, left stock\n", i,
+                     wf_name[wf_class[i]]);
+     }
+-    wf_owner = mod;
+     return 0;
+ fail:
+     vfree(wf_stock);
+     wf_stock = NULL;
+     wf_live = NULL;
+-    module_put(mod);
+     return -ENODEV;
+ }
+ 
+-/* Kompakt: meink leaves the buffer mutex locked after a failed SPI write; give it back under the display mutex. */
+-static void wf_upload_repair(void *display, const char *op, int ret)
+-{
+-    void *buffering = *(void **)((u8 *)display + WF_DISP_BUFFERING);
+-    struct mutex *m = buffering ? (struct mutex *)((u8 *)buffering + WF_BUF_MUTEX) : NULL;
+-
+-    if (!m || !mutex_is_locked(m))
+-        return;
+-    wf_buf_release(buffering);
+-    pr_warn("kompakt-eink: %s left it locked (%d), buffer mutex given back\n", op, ret);
+-}
+-
+-static int wf_write_image_hook(void *display, void *image)
+-{
+-    int ret = wf_vt_write_orig(display, image);
+-
+-    wf_upload_repair(display, "upload", ret);
+-    return ret;
+-}
+-
+-static int wf_write_part_hook(void *display, void *image, unsigned long a, unsigned long b)
+-{
+-    int ret = wf_vt_writepart_orig(display, image, a, b);
+-
+-    wf_upload_repair(display, "partial upload", ret);
+-    return ret;
+-}
+-
+-static int wf_open_hook(void *display, void *arg)
+-{
+-    int ret = wf_vt_open_orig(display, arg);
+-
+-    wf_upload_repair(display, "open", ret);
+-    return ret;
+-}
+-
+-static int wf_clear_hook(void *display, int colour)
+-{
+-    int ret = wf_vt_clear_orig(display, colour);
+-
+-    wf_upload_repair(display, "clear", ret);
+-    return ret;
+-}
+-
+-/* The vtable and the entries the copy replaces; the loader pins meink, so they stay valid. */
+-static int wf_vt_attach(struct module *mod)
+-{
+-    wf_vt_stock = (void *)meink_symbol(mod, "einkEd043wc5Fn", WF_VT_BYTES);
+-    wf_vt_orig = (void *)meink_symbol(mod, "einkEd043wc5_setWaveformType", 4);
+-    wf_vt_write_orig = (void *)meink_symbol(mod, "einkEd043wc5_writeImage", 4);
+-    wf_vt_writepart_orig = (void *)meink_symbol(mod, "einkEd043wc5_writePartialImage", 4);
+-    wf_vt_open_orig = (void *)meink_symbol(mod, "einkEd043wc5_open", 4);
+-    wf_vt_clear_orig = (void *)meink_symbol(mod, "einkEd043wc5_clear", 4);
+-    wf_buf_release = (void *)meink_symbol(mod, "EinkBufferingReleaseCurrentBuffer", 4);
+-    return wf_vt_stock && wf_vt_orig && wf_vt_write_orig && wf_vt_writepart_orig &&
+-           wf_vt_open_orig && wf_vt_clear_orig && wf_buf_release ? 0 : -ENODEV;
+-}
+-
+-/* The vtable copy: the upload repair always, the waveform logger while on; display mutex held. */
+-static int wf_hook(u8 *display, int on)
+-{
+-    void **vt = (void **)(display + WF_DISP_VT);
+-
+-    if (!wf_vt_stock)
+-        return -ENODEV;
+-    if (READ_ONCE(*vt) == wf_vt_stock) {
+-        memcpy(wf_vt_copy, wf_vt_stock, WF_VT_BYTES);
+-        if (wf_vt_copy[WF_VT_SETWF] != (void *)wf_vt_orig ||
+-            wf_vt_copy[WF_VT_WRITE] != (void *)wf_vt_write_orig ||
+-            wf_vt_copy[WF_VT_WRITEPART] != (void *)wf_vt_writepart_orig ||
+-            wf_vt_copy[WF_VT_OPEN] != (void *)wf_vt_open_orig ||
+-            wf_vt_copy[WF_VT_CLEAR] != (void *)wf_vt_clear_orig)
+-            return -EINVAL;
+-        wf_vt_copy[WF_VT_WRITE] = (void *)wf_write_image_hook;
+-        wf_vt_copy[WF_VT_WRITEPART] = (void *)wf_write_part_hook;
+-        wf_vt_copy[WF_VT_OPEN] = (void *)wf_open_hook;
+-        wf_vt_copy[WF_VT_CLEAR] = (void *)wf_clear_hook;
+-        WRITE_ONCE(*vt, wf_vt_copy);
+-    } else if (READ_ONCE(*vt) != wf_vt_copy) {
+-        return -EINVAL;
+-    }
+-    WRITE_ONCE(wf_vt_copy[WF_VT_SETWF], on ? (void *)wf_set_waveform_hook : (void *)wf_vt_orig);
+-    return 0;
+-}
+-
+-/* Before EinkDeinit: meink's own vtable back; display mutex held. */
+-static void wf_unhook(u8 *display)
+-{
+-    void **vt = (void **)(display + WF_DISP_VT);
+-
+-    if (READ_ONCE(*vt) == wf_vt_copy)
+-        WRITE_ONCE(*vt, wf_vt_stock);
+-}
+-
+-/* Rewrite every record that differs from what flags ask for; display mutex held. */
++/* Rewrite every record that differs from what flags ask for; the driver's table lock held. */
+ static int wf_write(u8 *work, unsigned int flags, unsigned int *changed)
+ {
+     unsigned int i, done;
+-    int err;
+ 
+     for (i = 0; i < WF_NREC; i++) {
+         done = wf_build(work, wf_stock, wf_class, i, flags);
+         if (memcmp(work, wf_live + i * WF_REC, WF_REC)) {
+-            err = sleepimg_poke(wf_live + i * WF_REC, work, WF_REC);
+-            if (err)
+-                return err;
++            memcpy(wf_live + i * WF_REC, work, WF_REC);
+             (*changed)++;
+         }
+         WRITE_ONCE(wf_done[i], done);
+@@ -2114,14 +1703,16 @@ static int wf_write(u8 *work, unsigned int flags, unsigned int *changed)
+     return 0;
+ }
+ 
+-/* The open driver reads the same table; it takes its own lock and uploads again. */
+-static int wf_apply_open(unsigned int flags)
++/* Bring the table to flags; the open driver takes its own lock and uploads again. */
++static int wf_apply(unsigned int flags)
+ {
+-    const struct kompakt_eink_ops *ops = kompakt_ops();
+     unsigned int changed = 0;
+     int err;
+     u8 *work;
+ 
++    /* Kompakt: Auto moves at the band's own A2 length or longer, whatever the Fast speed. */
++    if (READ_ONCE(kompakt_wf_auto_on) && WF_A2N(flags) && WF_A2N(flags) < 7)
++        flags &= ~(WF_A2N_MASK << WF_A2N_SHIFT);
+     if (!wf_live) {
+         if (!flags)
+             return 0;
+@@ -2132,11 +1723,11 @@ static int wf_apply_open(unsigned int flags)
+     work = vmalloc(WF_REC);
+     if (!work)
+         return -ENOMEM;
+-    ops->lut_begin();
++    kops->lut_begin();
+     err = wf_write(work, flags, &changed);
+     if (err)
+         wf_write(work, 0, &changed);
+-    ops->lut_end(!err && (changed || flags));
++    kops->lut_end(!err && (changed || flags));
+     vfree(work);
+     if (err)
+         pr_err("kompakt-wf: transforms not applied (err %d)\n", err);
+@@ -2146,70 +1737,6 @@ static int wf_apply_open(unsigned int flags)
+     return err;
+ }
+ 
+-/* Bring meink's table to flags, then make it upload the current waveform again. */
+-static int wf_apply(unsigned int flags)
+-{
+-    u8 *meink = g_einkData.einkDrv;
+-    u8 *display = meink ? *(u8 **)meink : NULL;
+-    struct mutex *api;
+-    unsigned int changed = 0;
+-    int err = 0, cur = -1;
+-    u8 *work;
+-
+-    /* Kompakt: Auto moves at the band's own A2 length or longer, whatever the Fast speed. */
+-    if (READ_ONCE(kompakt_wf_auto_on) && WF_A2N(flags) && WF_A2N(flags) < 7)
+-        flags &= ~(WF_A2N_MASK << WF_A2N_SHIFT);
+-    if (kompakt_open())
+-        return wf_apply_open(flags);
+-    if (!display)
+-        return -ENODEV;
+-    if (!wf_live) {
+-        if (!flags)
+-            return 0;                           /* never touched: already stock */
+-        err = wf_attach();
+-        if (err)
+-            return err;
+-    }
+-    work = vmalloc(WF_REC);
+-    if (!work)
+-        return -ENOMEM;
+-    api = (struct mutex *)(display + WF_DISP_API_MUTEX);
+-
+-    wf_lock_session(display);                   /* no frame between our upload and its refresh */
+-    mutex_lock(api);                            /* meink reads the table only under this */
+-    if (flags)
+-        err = wf_hook(display, 1);
+-    if (!err) {
+-        err = wf_write(work, flags, &changed);
+-        if (err)
+-            wf_write(work, 0, &changed);        /* back to stock on a failed write */
+-    }
+-    if (err || !flags) {
+-        wf_hook(display, 0);
+-        WRITE_ONCE(kompakt_fg_live, false);     /* no hook, no fast grey table */
+-    }
+-    mutex_unlock(api);
+-    if (!err && (changed || flags) && *(int *)(meink + WF_MEINK_OPEN)) {
+-        cur = wf_get_waveform(display);
+-        if (cur == 1 || cur == 2 || cur == 3 || cur == 5 || cur == 6)
+-            wf_set_waveform(display, cur);      /* meink skips a same-waveform set; this does not */
+-        else
+-            cur = -1;
+-    }
+-    wf_unlock_session(display);
+-    vfree(work);
+-
+-    if (err)
+-        pr_err("kompakt-wf: transforms not applied (err %d)\n", err);
+-    else
+-        pr_info("kompakt-wf: gu16=%d du4=%d a2grey=%d a2move=%d fgrey=%u/%u a2frames=%u gl16trim=%u, %u record(s) rewritten, %s%s\n",
+-                !!(flags & WF_GU16), !!(flags & WF_DU4), !!(flags & WF_A2GREY), !!(flags & WF_A2MOVE),
+-                WF_FGP(flags), WF_FGL(flags), WF_A2N(flags), WF_GLT(flags),
+-                changed, cur >= 0 ? "re-uploaded " : "applies at the next waveform change",
+-                cur >= 0 ? wf_name[wf_group(cur)] : "");
+-    return err;
+-}
+-
+ /* The cleanup table and A2's grey release, which the cleanup and Auto rely on; they stay on. Nonzero when they could not be. */
+ static int kompakt_wf_cleanup(void)
+ {
+@@ -2242,26 +1769,17 @@ static int kompakt_wf_auto(bool on)
+     return err;
+ }
+ 
+-/* Before EinkDeinit: give meink its stock table and vtable back. */
++/* Before EinkDeinit: the stock table back. */
+ static void wf_exit(void)
+ {
+-    u8 *meink = g_einkData.einkDrv;
+-    u8 *display = meink && !kompakt_open() ? *(u8 **)meink : NULL;
+-
+     mutex_lock(&wf_mutex);
+     if (wf_live && wf_apply(0) == 0) {
+         vfree(wf_stock);
+         wf_stock = NULL;
+         wf_live = NULL;
+-        module_put(wf_owner);
+     }
+     wf_flags = 0;
+     wf_wake_pending = false;
+-    if (display && !kompakt_open()) {
+-        mutex_lock((struct mutex *)(display + WF_DISP_API_MUTEX));
+-        wf_unhook(display);
+-        mutex_unlock((struct mutex *)(display + WF_DISP_API_MUTEX));
+-    }
+     mutex_unlock(&wf_mutex);
+ }
+ 
+@@ -2674,8 +2192,6 @@ static const struct attribute_group einkinfo_attr_group = {
+ /* Kompakt: the sleep screen hold, defined below with the rest of it. */
+ static void kompakt_hold_init(void);
+ static void kompakt_hold_exit(void);
+-static void kompakt_queue_guard(void);
+-static void kompakt_redraw_dither(void);
+ static struct delayed_work kompakt_wake_check_work;
+ static struct notifier_block kompakt_reboot_nb;
+ 
+@@ -2697,10 +2213,6 @@ static int eink_spi_probe(struct spi_device *spi)
+     /* meink has just registered its frame hook inside EinkInit; wrap it now. */
+     kompakt_bayer_thresholds();
+     kompakt_hold_init();
+-    if (!kompakt_open()) {
+-        kompakt_queue_guard();
+-        kompakt_redraw_dither();
+-    }
+     register_reboot_notifier(&kompakt_reboot_nb);
+ 
+     g_einkData.eink_dbg_kobj = kobject_create_and_add("einkinfo", NULL);
+@@ -2795,7 +2307,6 @@ static void kompakt_eink_repower(void)
+ extern void register_eink_refresh_func(void (*func));
+ 
+ static int (*meink_update)(void *ptr);
+-static struct module *meink_update_owner;
+ static atomic_t kompakt_powering_down = ATOMIC_INIT(0);
+ static atomic_t kompakt_held;
+ /* Set once, at power-off or reboot: nothing paints after the power-off picture. */
+@@ -2857,8 +2368,7 @@ static void kompakt_redraw_check(struct work_struct *w)
+     if (atomic_read(&kompakt_asleep) || atomic_read(&kompakt_hold) || eink_auto_state() ||
+         READ_ONCE(kompakt_clean_next) >= 0)
+         return;
+-    if (kompakt_open() && kompakt_ops()->stale)
+-        stale = kompakt_ops()->stale();
++    stale = kops->stale();
+     if (stale == 2 && kompakt_stale_tries++ < 30) {     /* still drawing: ask again */
+         mod_delayed_work(system_wq, &kompakt_redraw_work, msecs_to_jiffies(100));
+         return;
+@@ -2894,10 +2404,8 @@ static void kompakt_wake_settle(void)
+ {
+     int wf = READ_ONCE(kompakt_user_wf);
+     int fast = !eink_auto_state() && (wf == kEinkWaveformInvalid || wf < kEinkWaveformGC16);
+-    int need = 1;
++    int need = kops->wake(fast);
+ 
+-    if (kompakt_open() && kompakt_ops()->wake)
+-        need = kompakt_ops()->wake(fast);
+     WRITE_ONCE(kompakt_wake_need, need);
+     WRITE_ONCE(kompakt_sig_now, kompakt_mode_sig());
+     kompakt_stale_tries = 0;
+@@ -2987,110 +2495,9 @@ static void kompakt_wake_check(struct work_struct *w)
+     pr_err("kompakt-eink: wake drew nothing (%d frames, %ld refreshes)\n", frames, now);
+ }
+ 
+-/* Kompakt: one frame at a time to meink; einklatch reopens the gate from BUSY just before the pass ends. */
+-static int latch = 1;
+-module_param(latch, int, 0644);
+-MODULE_PARM_DESC(latch, "hand meink the newest frame when the panel frees up");
+-/* Last measured pass and meink's time with a frame; frames held at the gate. */
+-static unsigned int latch_pass_ms, latch_hand_ms, latch_holds;
+-module_param(latch_pass_ms, uint, 0444);
+-module_param(latch_hand_ms, uint, 0444);
+-module_param(latch_holds, uint, 0444);
+-
+-/* BUSY low under 10 ms is not a pass; 2 s is stuck. */
+-#define LATCH_BLIP_MS  10
+-#define LATCH_STUCK_MS 2000
+-
+-static int kompakt_busy_gpio = -1;
+-static struct task_struct *latch_task;
+-static DECLARE_WAIT_QUEUE_HEAD(latch_wq);
+-static DEFINE_SPINLOCK(latch_lock);
+-static bool latch_open = true, latch_held;
+-
+-/* Wait for BUSY to read ready (or busy) until the deadline; asleep gives up at once. */
+-static bool kompakt_wait_panel(bool ready, ktime_t until)
+-{
+-    while ((gpio_get_value(kompakt_busy_gpio) != 0) != ready) {
+-        if (ktime_after(ktime_get(), until) || kthread_should_stop() ||
+-            atomic_read(&kompakt_asleep))
+-            return false;
+-        usleep_range(1000, 2000);
+-    }
+-    return true;
+-}
+-
+-/* Whether this frame goes to meink now; a held one is repainted when the gate opens. */
+-static bool kompakt_latch_pass(void)
+-{
+-    bool pass;
+-
+-    if (!READ_ONCE(latch) || !latch_task || atomic_read(&kompakt_asleep))
+-        return true;
+-    spin_lock(&latch_lock);
+-    pass = latch_open;
+-    latch_open = false;
+-    latch_held = !pass;
+-    spin_unlock(&latch_lock);
+-    if (pass)
+-        wake_up(&latch_wq);
+-    else
+-        latch_holds++;
+-    return pass;
+-}
+-
+-static void kompakt_latch_open(void)
+-{
+-    bool held;
+-
+-    spin_lock(&latch_lock);
+-    latch_open = true;
+-    held = latch_held;
+-    latch_held = false;
+-    spin_unlock(&latch_lock);
+-    if (held)
+-        kompakt_request_repaint();
+-}
+-
+-/* When the refresh of the frame just passed started, or 0 if none did. */
+-static ktime_t kompakt_latch_start(void)
+-{
+-    ktime_t until = ktime_add_ms(ktime_get(), latch_pass_ms ? 2 * latch_pass_ms : LATCH_STUCK_MS);
+-    ktime_t start;
+-
+-    while (kompakt_wait_panel(false, until)) {
+-        start = ktime_get();
+-        if (!kompakt_wait_panel(true, ktime_add_ms(start, LATCH_BLIP_MS)))
+-            return start;
+-    }
+-    return 0;
+-}
+-
+-static int kompakt_latch_fn(void *unused)
+-{
+-    unsigned int lead;
+-    ktime_t start;
+-
+-    while (!kthread_should_stop()) {
+-        wait_event_interruptible(latch_wq, !READ_ONCE(latch_open) || kthread_should_stop());
+-        start = kompakt_latch_start();
+-        if (start) {
+-            /* Open while meink, plus one poll, still has time for the newest frame... */
+-            lead = latch_hand_ms + 2;
+-            kompakt_wait_panel(true, ktime_add_ms(start, !latch_pass_ms ? LATCH_STUCK_MS :
+-                                                  latch_pass_ms > lead ? latch_pass_ms - lead : 0));
+-        }
+-        kompakt_latch_open();
+-        /* ...and time the whole pass for the next frame. */
+-        if (start && kompakt_wait_panel(true, ktime_add_ms(start, LATCH_STUCK_MS)))
+-            latch_pass_ms = ktime_ms_delta(ktime_get(), start);
+-    }
+-    return 0;
+-}
+-
+ static int kompakt_update(void *ptr)
+ {
+     u32 sig = READ_ONCE(kompakt_sig_now);   /* before the hand-over: a write during it repaints */
+-    ktime_t t;
+     int ret;
+ 
+     if (atomic_read(&kompakt_powering_down) || atomic_read(&kompakt_final) ||
+@@ -3101,16 +2508,8 @@ static int kompakt_update(void *ptr)
+                             atomic_inc_return(&kompakt_held));
+         return 0;
+     }
+-    if (!kompakt_latch_pass())
+-        return 0;
+     atomic_inc(&kompakt_wake_frames);
+-    t = ktime_get();
+-    if (READ_ONCE(kompakt_fg_live)) {
+-        void *d = kompakt_grey16(ptr);
+-
+-        if (d)
+-            ptr = d;
+-    } else if (READ_ONCE(kompakt_clean_next) >= 0) {
++    if (READ_ONCE(kompakt_clean_next) >= 0) {
+         void *d = kompakt_clean_frame(ptr);
+ 
+         if (d)
+@@ -3133,9 +2532,8 @@ static int kompakt_update(void *ptr)
+             ptr = d;
+     }
+     ret = meink_update(ptr);
+-    latch_hand_ms = ktime_ms_delta(ktime_get(), t);
+     /* Only a frame taken while awake counts as drawn with these settings. */
+-    if (!atomic_read(&kompakt_asleep) && (ret == 0 || !kompakt_open()))
++    if (!atomic_read(&kompakt_asleep) && ret == 0)
+         WRITE_ONCE(kompakt_frame_sig, sig);
+     return ret;
+ }
+@@ -3221,17 +2619,9 @@ static int kompakt_aod(unsigned int on)
+     if (on && atomic_xchg(&kompakt_lock_cleared, 0))
+         pr_info("einkwake: AOD entry, cleared at the lock\n");
+     if (on && g_einkData.einkDrv && atomic_xchg(&kompakt_needs_clean, 0)) {
+-        if (kompakt_open()) {
+-            kompakt_ops()->want_next_clear();
+-        } else {
+-            u8 *render = *(u8 **)((u8 *)g_einkData.einkDrv + KOMPAKT_MEINK_RENDER);
+-
+-            if (render)
+-                WRITE_ONCE(*(u32 *)(render + KOMPAKT_RENDER_SKIP_CLEAR), 0);
+-        }
++        kops->want_next_clear();
+         EinkSetWaveformType(g_einkData.einkDrv, kEinkWaveformGL16);
+-        pr_info("einkwake: AOD over an awake screen, %s clears it\n",
+-                kompakt_open() ? "the open driver" : "meink");
++        pr_info("einkwake: AOD over an awake screen, the open driver clears it\n");
+     }
+     return meink_aod(on);
+ }
+@@ -3260,19 +2650,11 @@ static ssize_t kompakt_wf_lockclear_store(struct device *dev, struct device_attr
+         return count;
+     mutex_lock(&kompakt_lock_mutex);
+     if (v && !atomic_read(&kompakt_asleep) && atomic_xchg(&kompakt_needs_clean, 0)) {
+-        if (kompakt_open()) {
+-            kompakt_ops()->want_next_clear();
+-        } else {
+-            u8 *render = *(u8 **)((u8 *)g_einkData.einkDrv + KOMPAKT_MEINK_RENDER);
+-
+-            if (render)
+-                WRITE_ONCE(*(u32 *)(render + KOMPAKT_RENDER_SKIP_CLEAR), 0);
+-        }
++        kops->want_next_clear();
+         EinkSetWaveformType(g_einkData.einkDrv, kEinkWaveformGL16);
+         EinkSetWaveformType(g_einkData.einkDrv, kEinkWaveformA2);
+         atomic_set(&kompakt_lock_cleared, 1);
+-        pr_info("einkwake: lock, %s clears the awake screen before the AOD\n",
+-                kompakt_open() ? "the open driver" : "meink");
++        pr_info("einkwake: lock, the open driver clears the awake screen before the AOD\n");
+     } else if (!v && !atomic_read(&kompakt_asleep) && atomic_xchg(&kompakt_lock_cleared, 0)) {
+         atomic_set(&kompakt_needs_clean, 1);
+         kompakt_restore_wf("lock cancelled");
+@@ -3281,229 +2663,11 @@ static ssize_t kompakt_wf_lockclear_store(struct device *dev, struct device_attr
+     return count;
+ }
+ 
+-/*
+- * meink's event consumer thread takes work from a queue with no lock, and decides
+- * there is work from the queue's counter. A push from the display driver can race
+- * the pop and leave the counter above the list; the pop then fails, nothing counts
+- * it down and the thread spins at 100% of a core. Test the list head, which is what
+- * the pop reads, instead of the counter.
+- */
+-#define QG_SYMBOL       "event_consumer_thrd"
+-#define QG_QUEUE        0x60            /* ldr x8, [x19, #0x58]: the queue */
+-#define QG_LOAD         0x64            /* the instruction changed */
+-#define QG_TEST         0x68            /* cbnz x8: work if not zero */
+-#define QG_QUEUE_OP     0xf9402e68u
+-#define QG_COUNTER_OP   0xf9400908u     /* ldr x8, [x8, #0x10]: the counter */
+-#define QG_HEAD_OP      0xf9400108u     /* ldr x8, [x8]: the list head */
+-#define QG_TEST_OP      0xb50000a8u
+-
+-/* One aligned word into module text through a writable alias, then the instruction cache. */
+-static int kompakt_text_poke32(u32 *dst, u32 val)
+-{
+-    unsigned long base = (unsigned long)dst & PAGE_MASK;
+-    struct page *page = vmalloc_to_page((void *)base);
+-    u8 *map;
+-    u32 *alias;
+-    int ret = 0;
+-
+-    if (!page)
+-        return -EFAULT;
+-    map = vmap(&page, 1, VM_MAP, PAGE_KERNEL);
+-    if (!map)
+-        return -ENOMEM;
+-    alias = (u32 *)(map + ((unsigned long)dst - base));
+-    if (READ_ONCE(*alias) != READ_ONCE(*dst))
+-        ret = -EFAULT;
+-    else
+-        WRITE_ONCE(*alias, val);
+-    vunmap(map);
+-    if (!ret)
+-        flush_icache_range((unsigned long)dst, (unsigned long)dst + sizeof(*dst));
+-    return ret;
+-}
+-
+-static void kompakt_queue_guard(void)
+-{
+-    struct module *mod = meink_get();
+-    u32 *fn;
+-    int err;
+-
+-    if (!mod) {
+-        pr_err("kompakt-eink: meink not found, event queue guard off\n");
+-        return;
+-    }
+-    fn = (u32 *)meink_symbol(mod, QG_SYMBOL, QG_TEST + sizeof(u32));
+-    if (!fn || READ_ONCE(fn[QG_QUEUE / 4]) != QG_QUEUE_OP ||
+-        READ_ONCE(fn[QG_TEST / 4]) != QG_TEST_OP) {
+-        pr_err("kompakt-eink: event consumer not as expected, queue guard off\n");
+-    } else if (READ_ONCE(fn[QG_LOAD / 4]) == QG_HEAD_OP) {
+-        pr_info("kompakt-eink: event queue guard already on\n");
+-    } else if (READ_ONCE(fn[QG_LOAD / 4]) != QG_COUNTER_OP) {
+-        pr_err("kompakt-eink: event consumer not as expected, queue guard off\n");
+-    } else {
+-        err = kompakt_text_poke32(&fn[QG_LOAD / 4], QG_HEAD_OP);
+-        if (err)
+-            pr_err("kompakt-eink: event queue guard failed (%d)\n", err);
+-        else
+-            pr_info("kompakt-eink: event queue guard on\n");
+-    }
+-    module_put(mod);
+-}
+-
+-/*
+- * meink redraws its newest frame by itself: the clear on AOD entry, the full
+- * refresh every N updates, ghost clearing. It asks for that frame undithered,
+- * where a new frame gets the dithered copy when meink's dither flag is set.
+- * Normal dither is meink's own, so those redraws came out as hard black shapes
+- * at 1 bpp, or greys a Fast mode cannot clear. Each redraw now reads the flag.
+- */
+-#define RD_DITHER_X20   0xb9403681u     /* ldr w1, [x20, #0x34]: meink's dither flag */
+-#define RD_DITHER_X19   0xb9403661u     /* ldr w1, [x19, #0x34] */
+-#define RD_MOV_W1_ZERO  0x2a1f03e1u     /* mov w1, wzr */
+-#define RD_MOV_X0_X20   0xaa1403e0u
+-#define RD_MOV_X0_X19   0xaa1303e0u
+-#define RD_LDR_TRIPLE   0xf9413660u     /* ldr x0, [x19, #0x268]: the triple buffer */
+-#define RD_ADD_X1_SP4   0x910013e1u
+-#define RD_MOV_X22_X0   0xaa0003f6u
+-#define RD_MOV_X1_X22   0xaa1603e1u
+-#define RD_NOP          0xd503201fu
+-
+-static const struct {
+-    const char *fn;
+-    unsigned int mov;                   /* mov w1, wzr; mov x0, x20 sits before it */
+-    unsigned int bl;                    /* bl hsmThreadedGetNewestFrameBuffer */
+-} kompakt_redraws[] = {
+-    { "hsmThreadedClearAndRefreshScreen", 0x10c, 0x118 },
+-    { "hsmThreadedRenderLastFrameHQ",     0x74,  0x80 },
+-    { "hsmThreadedRenderLastFrameDeepHQ", 0x70,  0x7c },
+-};
+-
+-/* operational_fun's clear-and-redraw reads the triple buffer itself; it gets the same call instead. */
+-#define RD_OP_FN        "operational_fun"
+-#define RD_OP_START     0x178           /* ldr x0, [x19, #0x268] */
+-#define RD_OP_READ      0x180           /* bl EinkRenderTripleBufferRead */
+-#define RD_OP_PRE       0x190           /* bl hsmThreadedPreProcessFrame */
+-
+-static unsigned long kompakt_bl_target(const u32 *pc)
+-{
+-    u32 op = READ_ONCE(*pc);
+-
+-    if ((op & 0xfc000000u) != 0x94000000u)
+-        return 0;
+-    return (unsigned long)pc + ((long)((s32)(op << 6) >> 6) << 2);
+-}
+-
+-static u32 kompakt_bl_to(const u32 *pc, unsigned long target)
+-{
+-    long off = ((long)target - (long)(unsigned long)pc) >> 2;
+-
+-    return 0x94000000u | ((u32)off & 0x03ffffffu);
+-}
+-
+-static void kompakt_redraw_dither(void)
+-{
+-    struct module *mod = meink_get();
+-    unsigned long newest, readfn, prefn;
+-    u32 *fn;
+-    int i, done = 0, err;
+-
+-    if (!mod) {
+-        pr_err("kompakt-eink: meink not found, redraws stay undithered\n");
+-        return;
+-    }
+-    newest = meink_symbol(mod, "hsmThreadedGetNewestFrameBuffer", 4);
+-    readfn = meink_symbol(mod, "EinkRenderTripleBufferRead", 4);
+-    prefn = meink_symbol(mod, "hsmThreadedPreProcessFrame", 4);
+-    if (!newest) {
+-        pr_err("kompakt-eink: no newest-frame call, redraws stay undithered\n");
+-        goto out;
+-    }
+-    for (i = 0; i < ARRAY_SIZE(kompakt_redraws); i++) {
+-        fn = (u32 *)meink_symbol(mod, kompakt_redraws[i].fn, kompakt_redraws[i].bl + 4);
+-        if (!fn || READ_ONCE(fn[kompakt_redraws[i].mov / 4 - 1]) != RD_MOV_X0_X20 ||
+-            kompakt_bl_target(&fn[kompakt_redraws[i].bl / 4]) != newest) {
+-            pr_err("kompakt-eink: %s not as expected, left undithered\n", kompakt_redraws[i].fn);
+-            continue;
+-        }
+-        if (READ_ONCE(fn[kompakt_redraws[i].mov / 4]) == RD_DITHER_X20) {
+-            done++;
+-            continue;
+-        }
+-        if (READ_ONCE(fn[kompakt_redraws[i].mov / 4]) != RD_MOV_W1_ZERO) {
+-            pr_err("kompakt-eink: %s not as expected, left undithered\n", kompakt_redraws[i].fn);
+-            continue;
+-        }
+-        err = kompakt_text_poke32(&fn[kompakt_redraws[i].mov / 4], RD_DITHER_X20);
+-        if (err)
+-            pr_err("kompakt-eink: %s redraw patch failed (%d)\n", kompakt_redraws[i].fn, err);
+-        else
+-            done++;
+-    }
+-
+-    fn = (u32 *)meink_symbol(mod, RD_OP_FN, RD_OP_PRE + 4);
+-    if (fn && READ_ONCE(fn[RD_OP_START / 4]) == RD_MOV_X0_X19 &&
+-        READ_ONCE(fn[RD_OP_START / 4 + 1]) == RD_DITHER_X19 &&
+-        kompakt_bl_target(&fn[RD_OP_READ / 4]) == newest) {
+-        done++;
+-    } else if (!fn || !readfn || !prefn ||
+-               READ_ONCE(fn[RD_OP_START / 4]) != RD_LDR_TRIPLE ||
+-               READ_ONCE(fn[RD_OP_START / 4 + 1]) != RD_ADD_X1_SP4 ||
+-               kompakt_bl_target(&fn[RD_OP_READ / 4]) != readfn ||
+-               READ_ONCE(fn[RD_OP_READ / 4 + 1]) != RD_MOV_X22_X0 ||
+-               READ_ONCE(fn[RD_OP_READ / 4 + 2]) != RD_MOV_X0_X19 ||
+-               READ_ONCE(fn[RD_OP_READ / 4 + 3]) != RD_MOV_X1_X22 ||
+-               kompakt_bl_target(&fn[RD_OP_PRE / 4]) != prefn) {
+-        pr_err("kompakt-eink: %s not as expected, left undithered\n", RD_OP_FN);
+-    } else {
+-        /* Tail first: until the call is swapped the old path still runs, minus a pass it never used. */
+-        err = kompakt_text_poke32(&fn[RD_OP_PRE / 4], RD_NOP);
+-        err = err ?: kompakt_text_poke32(&fn[RD_OP_READ / 4 + 3], RD_NOP);
+-        err = err ?: kompakt_text_poke32(&fn[RD_OP_READ / 4 + 2], RD_NOP);
+-        err = err ?: kompakt_text_poke32(&fn[RD_OP_START / 4], RD_MOV_X0_X19);
+-        err = err ?: kompakt_text_poke32(&fn[RD_OP_START / 4 + 1], RD_DITHER_X19);
+-        err = err ?: kompakt_text_poke32(&fn[RD_OP_READ / 4], kompakt_bl_to(&fn[RD_OP_READ / 4], newest));
+-        if (err)
+-            pr_err("kompakt-eink: %s redraw patch failed (%d)\n", RD_OP_FN, err);
+-        else
+-            done++;
+-    }
+-    pr_info("kompakt-eink: %d of 4 redraws follow meink's dither\n", done);
+-out:
+-    module_put(mod);
+-}
+ 
+ static void kompakt_hold_init(void)
+ {
+-    const struct kompakt_eink_ops *ops = kompakt_ops();
+-    struct module *mod;
+-    unsigned long fn, aod;
+-
+-    if (kompakt_open()) {
+-        meink_update = ops->frame;      /* the open driver's frame entry, wrapped the same way */
+-        meink_aod = ops->aod;
+-        goto wrap;
+-    }
+-    mod = meink_get();
+-    fn = mod ? meink_symbol(mod, "eink_update_screen", 4) : 0;
+-    aod = mod ? meink_symbol(mod, "eink_always_on_display", 4) : 0;
+-    meink_aod = (int (*)(unsigned int))aod;
+-    if (!fn) {
+-        if (mod)
+-            module_put(mod);
+-        pr_err("kompakt-sleepimg: eink_update_screen not found, frames not held\n");
+-        return;
+-    }
+-    meink_update_owner = mod;
+-    meink_update = (int (*)(void *))fn;
+-    kompakt_busy_gpio = of_get_named_gpio(g_einkData.spi->dev.of_node, "eink,busy-gpio", 0);
+-    if (gpio_is_valid(kompakt_busy_gpio)) {
+-        latch_task = kthread_run(kompakt_latch_fn, NULL, "einklatch");
+-        if (IS_ERR(latch_task))
+-            latch_task = NULL;
+-    }
+-    pr_info("kompakt-eink: newest-frame latch %s (busy gpio %d)\n",
+-            latch_task ? "running" : "off", kompakt_busy_gpio);
+-wrap:
++    meink_update = kops->frame;         /* the open driver's frame entry, wrapped */
++    meink_aod = kops->aod;
+     fb_register_client(&kompakt_powerdown_begin_nb);
+     fb_register_client(&kompakt_powerdown_end_nb);
+     register_eink_refresh_func(kompakt_update);
+@@ -3512,22 +2676,6 @@ static void kompakt_hold_init(void)
+         register_eink_aod_func(kompakt_aod);
+     else
+         pr_err("einkwake: eink_always_on_display not found, AOD stays on A2\n");
+-    if (kompakt_open())
+-        return;                         /* the open driver's upload gives its lock back by itself */
+-    /* The display vtable copy with the upload repair, before the first frame. */
+-    if (g_einkData.einkDrv && wf_vt_attach(meink_update_owner) == 0) {
+-        u8 *display = *(u8 **)g_einkData.einkDrv;
+-        struct mutex *api = (struct mutex *)(display + WF_DISP_API_MUTEX);
+-        int err;
+-
+-        mutex_lock(api);
+-        err = wf_hook(display, 0);
+-        mutex_unlock(api);
+-        if (err)
+-            pr_err("kompakt-eink: display vtable not as expected (%d), upload repair off\n", err);
+-    } else {
+-        pr_err("kompakt-eink: meink symbols not found, upload repair off\n");
+-    }
+ }
+ 
+ static void kompakt_hold_exit(void)
+@@ -3546,14 +2694,8 @@ static void kompakt_hold_exit(void)
+     }
+     register_eink_refresh_func(meink_update);
+     kompakt_drain_update();
+-    if (latch_task)
+-        kthread_stop(latch_task);
+-    latch_task = NULL;
+     fb_unregister_client(&kompakt_powerdown_end_nb);
+     fb_unregister_client(&kompakt_powerdown_begin_nb);
+-    if (meink_update_owner)
+-        module_put(meink_update_owner);
+-    meink_update_owner = NULL;
+     meink_update = NULL;
+ }
+ 
+@@ -3583,6 +2725,7 @@ static struct notifier_block kompakt_reboot_nb = {
+ 
+ static int __init eink_loader_init(void)
+ {
++    kops = kompakt_eink_get_ops();
+     register_eink_repower_func(kompakt_eink_repower);
+     return spi_register_driver(&panel_ed043wc5_driver);
+ }

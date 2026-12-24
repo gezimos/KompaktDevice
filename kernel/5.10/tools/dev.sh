@@ -61,8 +61,7 @@ cd "${0%/*}"
 for m in $(cat modules.load); do
     n=$(echo "${m%.ko}" | tr - _)
     grep -q "^$n " /proc/modules && continue
-    a=""; [ "$n" = kompakt_eink ] && a="driver=open"
-    out=$(insmod $m $a 2>&1) || echo "insmod $m: $out"
+    out=$(insmod $m 2>&1) || echo "insmod $m: $out"
 done
 EOF
     echo "$d"
@@ -108,7 +107,7 @@ swap() {
     sleep 25; wait_ && adb_ shell 'uname -r; cat /proc/uptime'
 }
 
-EINK_ORDER="meink_hal meink kompakt_eink meink_loader"   # meink before the open driver
+EINK_ORDER="meink_hal kompakt_eink meink_loader"   # the open driver before the loader
 CONN_SET="connfem wmt_drv wmt_chrdev_wifi bt_drv_connac1x gps_drv"
 GPU_SET="pvrsrvkm"
 

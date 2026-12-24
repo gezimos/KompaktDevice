@@ -7,12 +7,11 @@ log() { echo "kompakt510: $*" > /dev/kmsg; }
 [ "$(uname -r)" = "$(cat $D/release)" ] || { log "modules are for $(cat $D/release), not $(uname -r)"; exit 1; }
 
 load() {    # <group> [seconds after each module]
-    local have=" $(echo $(cut -d' ' -f1 /proc/modules)) " m n a
+    local have=" $(echo $(cut -d' ' -f1 /proc/modules)) " m n
     for m in $(cat $D/$1.load); do
         n=${m%.ko}; n=${n//-/_}
         case $have in *" $n "*) continue ;; esac
-        a=; [ $n = kompakt_eink ] && a=driver=open
-        insmod $D/$m $a 2>/dev/null || log "$1: $m failed"
+        insmod $D/$m 2>/dev/null || log "$1: $m failed"
         [ -n "${2:-}" ] && sleep $2
     done
     log "$1 loaded"

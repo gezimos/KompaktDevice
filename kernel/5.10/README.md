@@ -6,7 +6,7 @@ The Kompakt on MediaTek's 5.10 BSP (`k61v1_64_bsp_k510`, MT6761), from
 TEE, front light, vibration, Wi-Fi, Bluetooth, modem, audio, sensors, charger and gauge, fingerprint, camera
 (preview, photo through the hardware JPEG encoder), hardware video encode and decode, vcore and DRAM DVFS,
 and deep sleep plugged and unplugged.** In-tree drivers are built in, as 4.19; the out-of-tree ones (GPU,
-connectivity, meink) load from `load.sh` at post-fs-data.
+connectivity, the e-ink driver) load from `load.sh` at post-fs-data.
 
 ```
 patches/    the kernel series
@@ -126,10 +126,13 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0127 | The resume call gives ATF the multi-DMA register (0xf8c), not its table index: 0063 passed the index, so after enough suspends i2c3 (NFC) and i2c4 (camera) stopped answering. 300 forced suspends clean, against 75 before |
 | 0128 | The camera ISP drops and retakes its clocks in the device suspend and resume callbacks, as 4.19. MediaTek's 5.10 port dropped them in a PM notifier, before the freezer, and never took them back: a camera open across a suspend came back with its clocks off, and closes disabled them again |
 | 0129 | SMI larb0 is not held on from boot. The hold is for a bootloader-lit DSI panel that the display driver releases; there is no panel and that driver is off, so the display domain and SMI clocks stayed on and blocked SODI3 and deep idle |
+| 0130 | The open e-ink driver has no shadow mode: it read meink's live objects and tapped the HAL's writes to check meink against the open driver |
+| 0131 | The open e-ink driver only: no meink mode, no fallback to it, no boot counter in `/metadata`; the waveform table, gamma curves, pictures and temperature correction come only from `/vendor/lib/modules/meink.ko`, read as a file |
+| 0132 | The e-ink loader drives only the open driver: the patches into meink's code, the reads of its objects and the latch thread started only for it are gone, and the waveform dials and sleep picture work on the open driver's copies. meink is no longer loaded |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
-closed `meink.ko`, converted by `tools/port-meink.py`.
+closed `meink.ko` is not loaded: the open e-ink driver reads its tables and pictures from the file (0130–0132).
 
 Checked against the stock blobs and the live phone: regulator limits, CPU and GPU voltage tables,
 charger and gauge values, and the e-ink, touch and LED wiring are 4.19's.
@@ -182,9 +185,7 @@ Ruled out on the way: clocks (`clk_ignore_unused`), the SSPM IPI layout and QoS,
 Checked after: vcore and DRAM follow requests both ways, the GPU runs 660 MHz at 0.80 V, MDP jobs take
 8 ms instead of 50, and unplugged deep sleep passed 10 of 10.
 
-Modules loaded by hand for the e-ink test, in order: `meink_hal`, `meink`, `kompakt_eink driver=open`,
-`meink_loader`; the SPI controller is up from first stage. The open driver counts unfinished boots in `/metadata/kompakt_eink_boot`
-and falls back after two; reset it after testing.
+The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; the SPI controller is up from first stage.
 
 ## Open
 
@@ -192,7 +193,7 @@ and falls back after two; reset it after testing.
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
 - Standby: most deep sleeps end within milliseconds, woken by Wi-Fi (`CONN2AP`) or the modem (`CCIF0`).
 - Boot-time policy: `load.sh` loads the out-of-tree modules from `/data`, runs `fixup.sh`, binds the
-  composer and sets SELinux permissive. The e-ink driver needs `driver=open` and `meink` loaded first.
+  composer and sets SELinux permissive.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint needs `CONFIG_MICROTRUST_TEE_K_IOCTL` and a runtime switch not yet committed, and is
   enabled by hand after each boot.
