@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:27:00 -0800
+Subject: [PATCH] drm: kompakt-eink: hand frames over on the high-priority
+ workqueue
+
+A frame waited about 3 ms for its work item on the system workqueue
+before the panel driver saw it.
+---
+ drivers/gpu/drm/tiny/kompakt-drm.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
+index ebcf4de3a..e33eff601 100644
+--- a/drivers/gpu/drm/tiny/kompakt-drm.c
++++ b/drivers/gpu/drm/tiny/kompakt-drm.c
+@@ -120,7 +120,7 @@ void kompakt_request_repaint(void)
+ 	if (!the_eink)
+ 		return;
+ 	the_eink->repaint = true;
+-	schedule_work(&the_eink->flush);
++	queue_work(system_highpri_wq, &the_eink->flush);
+ }
+ EXPORT_SYMBOL(kompakt_request_repaint);
+ 
+@@ -242,7 +242,7 @@ static void kompakt_eink_update(struct drm_simple_display_pipe *pipe,
+ 	for (px = (u32 *)ke->frame, i = 0; i < FBSIZE / 4; i++)
+ 		px[i] |= 0xff000000;
+ 	mutex_unlock(&screen_lock);
+-	schedule_work(&ke->flush);
++	queue_work(system_highpri_wq, &ke->flush);
+ }
+ 
+ static const struct drm_simple_display_pipe_funcs kompakt_eink_pipe_funcs = {

@@ -133,6 +133,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0134 | Only reviewed commands and tables reach the panel, as InkBoy does: one allow-list of the commands Mudita's driver sends, and a check before every table upload (drive codes 1 and 2, frame count, zero tail, and no transition driven harder or more one-sidedly than in any stock table) |
 | 0135 | No experimental waveform modes: GL16 trim, Fast with greys, direct DU2, fast grey, A2's grey release, the ghost cleanup and Auto go. The app never offered them, and the trim and the cleanup pushed pixels one way on every refresh |
 | 0136 | A fast table for A2, off by default (`kompakt_wf_fast`): 55% of each band's frames, at least 4, and every changed level driven to black or white within the stock bound, as InkBoy drives changed pixels to their target. 109 ms per pass instead of 189 at room temperature |
+| 0137 | The e-ink DRM buffers are cached shmem, not write-combined CMA: nothing scans them out by DMA, and the kernel's copy of each frame drops from 16 ms to 2 ms |
+| 0138 | Frames are handed to the panel driver on the high-priority workqueue: 1 ms of waiting instead of 3 |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's

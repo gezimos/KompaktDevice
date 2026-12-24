@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:27:00 -0800
+Subject: [PATCH] drm: kompakt-eink: cached shmem buffers, not CMA
+
+Nothing scans the frame out by DMA: the composer writes it and the
+kernel reads it, both on the CPU. Contiguous write-combined CMA buffers
+made the kernel's copy of each 1.5 MB frame an uncached read of about
+16 ms. Use the shmem helpers with cached mappings, as udl does.
+---
+ drivers/gpu/drm/tiny/Kconfig       |  2 +-
+ drivers/gpu/drm/tiny/kompakt-drm.c | 23 +++++++++++------------
+ 2 files changed, 12 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/gpu/drm/tiny/Kconfig b/drivers/gpu/drm/tiny/Kconfig
+index bf195d4a4..cbfac4a21 100644
+--- a/drivers/gpu/drm/tiny/Kconfig
++++ b/drivers/gpu/drm/tiny/Kconfig
+@@ -96,7 +96,7 @@ config DRM_KOMPAKT_EINK
+ 	depends on DRM
+ 	select FB_NOTIFY
+ 	select DRM_KMS_HELPER
+-	select DRM_KMS_CMA_HELPER
++	select DRM_GEM_SHMEM_HELPER
+ 	help
+ 	  Framebuffer for the Kompakt's e-ink panel, drawn by meink.
+ 
+diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
+index e5daf9fa1..ebcf4de3a 100644
+--- a/drivers/gpu/drm/tiny/kompakt-drm.c
++++ b/drivers/gpu/drm/tiny/kompakt-drm.c
+@@ -7,7 +7,6 @@
+  * (register_eink_*), so meink_loader works unchanged. The DSI pipe is not used.
+  */
+ 
+-#include <linux/dma-mapping.h>
+ #include <linux/fb.h>
+ #include <linux/init.h>
+ #include <linux/module.h>
+@@ -20,9 +19,8 @@
+ #include <drm/drm_connector.h>
+ #include <drm/drm_damage_helper.h>
+ #include <drm/drm_drv.h>
+-#include <drm/drm_fb_cma_helper.h>
+ #include <drm/drm_fb_helper.h>
+-#include <drm/drm_gem_cma_helper.h>
++#include <drm/drm_gem_shmem_helper.h>
+ #include <drm/drm_gem_framebuffer_helper.h>
+ #include <drm/drm_managed.h>
+ #include <drm/drm_modes.h>
+@@ -225,8 +223,8 @@ static void kompakt_eink_update(struct drm_simple_display_pipe *pipe,
+ {
+ 	struct kompakt_eink *ke = container_of(pipe, struct kompakt_eink, pipe);
+ 	struct drm_plane_state *state = pipe->plane.state;
+-	struct drm_gem_cma_object *cma;
+ 	struct drm_rect rect;
++	void *vaddr;
+ 	u32 *px;
+ 	int i;
+ 
+@@ -234,9 +232,12 @@ static void kompakt_eink_update(struct drm_simple_display_pipe *pipe,
+ 	    !drm_atomic_helper_damage_merged(old_state, state, &rect))
+ 		return;
+ 
+-	cma = drm_fb_cma_get_gem_obj(state->fb, 0);
++	vaddr = drm_gem_shmem_vmap(state->fb->obj[0]);
++	if (!vaddr)
++		return;
+ 	mutex_lock(&screen_lock);
+-	memcpy(ke->frame, cma->vaddr + state->fb->offsets[0], FBSIZE);
++	memcpy(ke->frame, vaddr + state->fb->offsets[0], FBSIZE);
++	drm_gem_shmem_vunmap(state->fb->obj[0], vaddr);
+ 	/* mtkfb's frame had an opaque fourth byte (read on the phone); XRGB leaves it undefined. */
+ 	for (px = (u32 *)ke->frame, i = 0; i < FBSIZE / 4; i++)
+ 		px[i] |= 0xff000000;
+@@ -293,12 +294,14 @@ static const u32 kompakt_eink_formats[] = {
+ 	DRM_FORMAT_ARGB8888,
+ };
+ 
+-DEFINE_DRM_GEM_CMA_FOPS(kompakt_eink_fops);
++DEFINE_DRM_GEM_FOPS(kompakt_eink_fops);
+ 
+ static struct drm_driver kompakt_eink_driver = {
+ 	.driver_features	= DRIVER_GEM | DRIVER_MODESET | DRIVER_ATOMIC,
+ 	.fops			= &kompakt_eink_fops,
+-	DRM_GEM_CMA_DRIVER_OPS_VMAP,
++	DRM_GEM_SHMEM_DRIVER_OPS,
++	/* the CPU fills and reads the frame, no DMA: cached, not write-combined */
++	.gem_create_object	= drm_gem_shmem_create_object_cached,
+ 	.name			= "kompakt-eink",
+ 	.desc			= "Mudita Kompakt e-ink",
+ 	.date			= "20261218",
+@@ -313,10 +316,6 @@ static int kompakt_eink_probe(struct platform_device *pdev)
+ 	struct drm_device *drm;
+ 	int ret;
+ 
+-	ret = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
+-	if (ret)
+-		return ret;
+-
+ 	ke = devm_drm_dev_alloc(dev, &kompakt_eink_driver, struct kompakt_eink, drm);
+ 	if (IS_ERR(ke))
+ 		return PTR_ERR(ke);
