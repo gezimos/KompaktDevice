@@ -1,0 +1,1278 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 01:43:09 -0800
+Subject: [PATCH] misc: mudita: eink: no experimental waveform modes
+
+The waveform recipes added on 4.19 as experiments, which the Kompakt
+app never offered, go: GL16 trimmed from its end, Fast with greys,
+direct drive in the DU2 slot, fast grey, A2 driving greys to black or
+white, the ghost cleanup, and the Auto mode built on the last two with
+its touch input. Against the table bound, the trim pushed black pixels
+one way on every refresh, the cleanup did the same to white ones, and
+fast grey and the A2 grey release drove some transitions harder than
+any stock table. What the app uses stays: the Fast speed, GL16 leaving
+unchanged pixels undriven, the dither patterns and the sleep picture.
+---
+ .../misc/mudita/eink_loader/eink_spi_hal.c    | 339 +---------
+ .../misc/mudita/eink_loader/kompakt_eink.c    |   6 -
+ .../misc/mudita/eink_loader/kompakt_eink.h    |   4 +-
+ drivers/misc/mudita/eink_loader/loader.c      | 608 +-----------------
+ 4 files changed, 22 insertions(+), 935 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+index f3cd4bce9..893a30d9d 100644
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -194,41 +194,6 @@ static int one_window = 1;
+ module_param(one_window, int, 0644);
+ MODULE_PARM_DESC(one_window, "at 1 bpp, two changed areas in one window: one pass instead of two");
+ 
+-/*
+- * Auto mode: fast waveform while the screen moves, quality once it settles.
+- * Mode changes run from a workqueue: detection runs inside eink_write on
+- * meink's thread, and applying a mode there would re-enter meink mid-SPI.
+- */
+-static int auto_busy_pct = 25;
+-module_param(auto_busy_pct, int, 0644);
+-MODULE_PARM_DESC(auto_busy_pct, "%% of rows changed that counts as movement");
+-
+-/* At ~5 fps each extra frame here is ~200 ms of scrolling at quality. */
+-static int auto_busy_frames = 1;
+-module_param(auto_busy_frames, int, 0644);
+-MODULE_PARM_DESC(auto_busy_frames, "consecutive moving frames before switching to fast");
+-
+-static int auto_idle_ms = 2000;
+-module_param(auto_idle_ms, int, 0644);
+-MODULE_PARM_DESC(auto_idle_ms, "quiet time before settling back to quality");
+-
+-/* A finger moving this far starts a movement before any frame changes. */
+-static int auto_touch_px = 24;
+-module_param(auto_touch_px, int, 0644);
+-MODULE_PARM_DESC(auto_touch_px, "finger travel in pixels that starts fast; 0 frames only");
+-
+-/* After the finger lifts, quiet time before settling: a fling's frames keep it fast. */
+-static int auto_lift_ms = 400;
+-module_param(auto_lift_ms, int, 0644);
+-MODULE_PARM_DESC(auto_lift_ms, "quiet time after the finger lifts before settling back to quality");
+-
+-/* Below this the screen counts as still (cursor, clock); between calm and
+- * busy the current mode is held.
+- */
+-static int auto_calm_pct = 5;
+-module_param(auto_calm_pct, int, 0644);
+-MODULE_PARM_DESC(auto_calm_pct, "%% of rows below which the screen counts as still");
+-
+ /* Kompakt: time each refresh (0x12 to ready) and dump waveform tables in full. */
+ static int measure = 1;
+ module_param(measure, int, 0644);
+@@ -359,279 +324,6 @@ static unsigned int   semi_c0, semi_c1, semi_rb;
+ static unsigned char  semi_depth;
+ static int            semi_valid;
+ 
+-/* Auto mode state. auto_apply lives in loader.c, which owns the meink handle. */
+-extern void kompakt_request_repaint(void);
+-
+-/* auto_apply states: 3 entering (DU2: greys to black or white), 1 moving (A2), 0 settling (the cleanup table), 2 still (GL16). */
+-static void (*auto_apply)(int state);
+-static unsigned int    auto_busy_run;
+-static int             auto_moving;
+-static int             auto_on;
+-static int             auto_settling;   /* the next cleanup refresh is Auto's settle pass */
+-static int             auto_entering;   /* the next DU2 refresh is the movement's first frame */
+-static int             auto_dirty;      /* a frame changed since the movement began */
+-static int             auto_touched;    /* a finger is part of this movement: settle on lift */
+-static int             touch_down, touch_moved;
+-static unsigned long   touch_at;        /* jiffies of the last touch event */
+-static int             touch_x0 = -1, touch_y0 = -1, touch_x = -1, touch_y = -1;
+-static struct work_struct       auto_fast_work;
+-static struct work_struct       enter_after_work;
+-static struct delayed_work      auto_idle_work;
+-
+-/* How long a quiet screen waits before settling. */
+-static unsigned int eink_settle_ms(void)
+-{
+-    return READ_ONCE(auto_touched) ? auto_lift_ms : auto_idle_ms;
+-}
+-
+-/* A cleanup the loader asked for: once its refresh is out, done() sets the next waveform. */
+-static void (*clean_done)(void);
+-static int             clean_armed;
+-static struct work_struct       clean_after_work;
+-
+-static void eink_auto_fast_fn(struct work_struct *w)
+-{
+-    if (!auto_on || auto_moving)
+-        return;
+-    auto_moving = 1;
+-    auto_settling = 0;
+-    auto_dirty = 0;
+-    if (READ_ONCE(touch_down))
+-        WRITE_ONCE(auto_touched, 1);    /* settles on the lift, not on a timer */
+-    auto_entering = 1;
+-    pr_info("einkauto: moving, DU2 then Fast + dither%s\n", READ_ONCE(auto_touched) ? " (touch)" : "");
+-    if (auto_apply)
+-        auto_apply(3);
+-    mod_delayed_work(system_wq, &auto_idle_work, msecs_to_jiffies(eink_settle_ms()));
+-}
+-
+-/* The first frame of the movement is out in DU2: A2 for the rest. */
+-static void eink_enter_after_fn(struct work_struct *w)
+-{
+-    if (auto_on && auto_moving && auto_apply)
+-        auto_apply(1);
+-}
+-
+-/* Quiet: one cleanup pass over the whole screen puts every pixel at its exact level. */
+-static void eink_auto_idle_fn(struct work_struct *w)
+-{
+-    if (!auto_on || !auto_moving)
+-        return;
+-    /* A finger down holds fast; one still for 5 s (or a lost lift) no longer does. */
+-    if (READ_ONCE(touch_down) && time_before(jiffies, READ_ONCE(touch_at) + 5 * HZ)) {
+-        mod_delayed_work(system_wq, &auto_idle_work, msecs_to_jiffies(500));
+-        return;
+-    }
+-    auto_moving = 0;
+-    auto_busy_run = 0;
+-    auto_entering = 0;
+-    WRITE_ONCE(auto_touched, 0);
+-    if (!auto_dirty) {
+-        pr_info("einkauto: settled, nothing moved\n");
+-        if (auto_apply)
+-            auto_apply(2);
+-        return;
+-    }
+-    auto_settling = 1;
+-    pr_info("einkauto: settled, cleanup then Quality\n");
+-    if (auto_apply)
+-        auto_apply(0);
+-    /* The mode change paints nothing on its own; push the frame again. */
+-    kompakt_request_repaint();
+-}
+-
+-/* After a cleanup refresh: Auto goes still on GL16; a cleanup the loader asked for runs its done(). */
+-static void eink_clean_after_fn(struct work_struct *w)
+-{
+-    void (*done)(void) = NULL;
+-
+-    if (xchg(&clean_armed, 0))
+-        done = READ_ONCE(clean_done);
+-    if (done)
+-        done();
+-    else if (auto_on && !auto_moving && auto_apply)
+-        auto_apply(2);
+-}
+-
+-void eink_clean_arm(void (*done)(void))
+-{
+-    WRITE_ONCE(clean_done, done);
+-    WRITE_ONCE(clean_armed, 1);
+-}
+-EXPORT_SYMBOL(eink_clean_arm);
+-
+-/*
+- * Per-frame movement from eink_partial_image. Only frames quieter than
+- * auto_calm_pct let the settle timer run down, so a clock cannot hold fast.
+- */
+-static void eink_auto_note(unsigned int changed_cols, unsigned int rb)
+-{
+-    unsigned int pct100;
+-
+-    if (!auto_on || auto_busy_pct <= 0)
+-        return;
+-
+-    pct100 = changed_cols * 100;
+-    if (auto_moving && changed_cols)
+-        auto_dirty = 1;                  /* drawn fast, so the settle pass is owed */
+-
+-    if (pct100 < (unsigned int)auto_calm_pct * rb) {
+-        auto_busy_run = 0;               /* quiet: let it settle */
+-        return;
+-    }
+-
+-    mod_delayed_work(system_wq, &auto_idle_work,
+-                     msecs_to_jiffies(eink_settle_ms()));
+-
+-    if (pct100 < (unsigned int)auto_busy_pct * rb) {
+-        auto_busy_run = 0;               /* active, but not fast worthy */
+-        return;
+-    }
+-
+-    auto_busy_run++;
+-    if (!auto_moving && auto_busy_frames > 0 &&
+-        auto_busy_run >= (unsigned int)auto_busy_frames)
+-        schedule_work(&auto_fast_work);
+-}
+-
+-/* An undiffable frame (depth change or new LUT) right after a mode switch;
+- * keep the settle timer from expiring mid-scroll.
+- */
+-static void eink_auto_keepalive(void)
+-{
+-    if (!auto_on || !auto_moving)
+-        return;
+-    auto_dirty = 1;
+-    mod_delayed_work(system_wq, &auto_idle_work,
+-                     msecs_to_jiffies(eink_settle_ms()));
+-}
+-
+-/*
+- * Kompakt: the touchscreen starts a movement as soon as a finger has travelled
+- * auto_touch_px, before the first frame of the scroll is drawn; while it is down
+- * Auto stays fast, and on the lift it settles after auto_lift_ms of quiet.
+- */
+-static void eink_touch_event(struct input_handle *handle, unsigned int type,
+-                             unsigned int code, int value)
+-{
+-    int px = READ_ONCE(auto_touch_px), dx, dy;
+-
+-    if (!READ_ONCE(auto_on) || px <= 0)
+-        return;
+-    WRITE_ONCE(touch_at, jiffies);
+-    if (type == EV_KEY && code == BTN_TOUCH) {
+-        WRITE_ONCE(touch_down, !!value);
+-        touch_moved = 0;
+-        touch_x0 = touch_y0 = -1;
+-        if (READ_ONCE(auto_moving)) {
+-            WRITE_ONCE(auto_touched, 1);
+-            if (!value)
+-                mod_delayed_work(system_wq, &auto_idle_work, msecs_to_jiffies(auto_lift_ms));
+-        }
+-        return;
+-    }
+-    if (type == EV_ABS) {
+-        if (code == ABS_MT_POSITION_X || code == ABS_X)
+-            touch_x = value;
+-        else if (code == ABS_MT_POSITION_Y || code == ABS_Y)
+-            touch_y = value;
+-        return;
+-    }
+-    /* Positions come before BTN_TOUCH in a report; compare whole reports only. */
+-    if (type != EV_SYN || code != SYN_REPORT || !touch_down || touch_moved ||
+-        touch_x < 0 || touch_y < 0)
+-        return;
+-    if (touch_x0 < 0) {
+-        touch_x0 = touch_x;
+-        touch_y0 = touch_y;
+-        return;
+-    }
+-    dx = touch_x - touch_x0;
+-    dy = touch_y - touch_y0;
+-    if (dx * dx + dy * dy < px * px)
+-        return;
+-    touch_moved = 1;
+-    WRITE_ONCE(auto_touched, 1);
+-    if (!READ_ONCE(auto_moving))
+-        schedule_work(&auto_fast_work);
+-}
+-
+-static int eink_touch_connect(struct input_handler *handler, struct input_dev *dev,
+-                              const struct input_device_id *id)
+-{
+-    struct input_handle *handle;
+-    int err;
+-
+-    if (!test_bit(INPUT_PROP_DIRECT, dev->propbit) || !test_bit(BTN_TOUCH, dev->keybit))
+-        return -ENODEV;
+-    handle = kzalloc(sizeof(*handle), GFP_KERNEL);
+-    if (!handle)
+-        return -ENOMEM;
+-    handle->dev = dev;
+-    handle->handler = handler;
+-    handle->name = "einkauto";
+-    err = input_register_handle(handle);
+-    if (!err) {
+-        err = input_open_device(handle);
+-        if (!err) {
+-            pr_info("einkauto: touch from %s\n", dev->name);
+-            return 0;
+-        }
+-        input_unregister_handle(handle);
+-    }
+-    kfree(handle);
+-    return err;
+-}
+-
+-static void eink_touch_disconnect(struct input_handle *handle)
+-{
+-    input_close_device(handle);
+-    input_unregister_handle(handle);
+-    kfree(handle);
+-}
+-
+-static const struct input_device_id eink_touch_ids[] = {
+-    {
+-        .flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_ABSBIT,
+-        .evbit = { BIT_MASK(EV_ABS) },
+-        .absbit = { [BIT_WORD(ABS_MT_POSITION_Y)] = BIT_MASK(ABS_MT_POSITION_Y) },
+-    },
+-    { },
+-};
+-
+-static struct input_handler eink_touch_handler = {
+-    .event      = eink_touch_event,
+-    .connect    = eink_touch_connect,
+-    .disconnect = eink_touch_disconnect,
+-    .name       = "einkauto",
+-    .id_table   = eink_touch_ids,
+-};
+-static int eink_touch_on;
+-
+-/* loader.c turns this on when the waveform is set to KAUTO, off for any other */
+-void eink_auto_enable(int on, void (*apply)(int state))
+-{
+-    auto_apply = apply;
+-    auto_on = on;
+-    auto_busy_run = 0;
+-    auto_settling = 0;
+-    auto_entering = 0;
+-    WRITE_ONCE(auto_touched, 0);
+-    if (!on) {
+-        cancel_delayed_work_sync(&auto_idle_work);
+-        cancel_work_sync(&auto_fast_work);
+-        cancel_work_sync(&enter_after_work);
+-        auto_moving = 0;
+-    }
+-}
+-EXPORT_SYMBOL(eink_auto_enable);
+-
+-int eink_auto_state(void)
+-{
+-    return auto_on ? (auto_moving ? 2 : 1) : 0;
+-}
+-EXPORT_SYMBOL(eink_auto_state);
+-
+ /*
+  * Reset all partial-update state. A stale swallow_refresh would drop the next
+  * real refresh and the panel would never repaint.
+@@ -855,7 +547,6 @@ static int eink_partial_image(struct EinkHal *hw, struct spi_device *spi,
+         }
+         memcpy(last_frame, px, pxlen);
+         last_len = pxlen;
+-        eink_auto_keepalive();           /* depth change: auto just switched */
+         return 0;                        /* first frame goes out whole */
+     }
+ 
+@@ -863,7 +554,6 @@ static int eink_partial_image(struct EinkHal *hw, struct spi_device *spi,
+         force_full = 0;
+         partial_run = 0;
+         memcpy(last_frame, px, pxlen);
+-        eink_auto_keepalive();           /* the LUT auto just uploaded */
+         return 0;
+     }
+ 
+@@ -880,8 +570,6 @@ static int eink_partial_image(struct EinkHal *hw, struct spi_device *spi,
+     for (j = 0; j < rb; j++)
+         if (col_any[j]) changed_cols++;
+ 
+-    eink_auto_note(changed_cols, rb);
+-
+     if (changed_cols == 0) {
+         swallow_refresh = 1;             /* drop the refresh that follows too */
+         return 1;
+@@ -1367,9 +1055,8 @@ int eink_write(struct EinkHal* hw, void* buf, unsigned int size)
+             last_mode = b[1];
+         }
+ 
+-        /* New waveform: re-render in full, except Auto going still after its settle pass, which keeps the cache. */
+-        if (size > 8 && (b[0] == 0x20 || b[0] == 0x21 || b[0] == 0x22) &&
+-            !(auto_on && !auto_settling && !clean_armed))
++        /* New waveform: re-render in full. */
++        if (size > 8 && (b[0] == 0x20 || b[0] == 0x21 || b[0] == 0x22))
+             force_full = 1;
+ 
+         if (size > 2 && (b[0] == CMD_IMAGE || b[0] == CMD_IMAGE_ALT) &&
+@@ -1387,16 +1074,6 @@ int eink_write(struct EinkHal* hw, void* buf, unsigned int size)
+                 return 0;
+             }
+         } else if (size == 10 && b[0] == CMD_REFRESH) {
+-            /* Auto's first moving frame is out in DU2: A2 next. */
+-            if ((b[1] >> 4) == 2 && auto_entering) {
+-                auto_entering = 0;
+-                schedule_work(&enter_after_work);
+-            }
+-            /* A cleanup refresh (the GC16 slot), Auto's settle or a requested one: the next waveform follows it. */
+-            if ((b[1] >> 4) == 4 && (auto_settling || clean_armed)) {
+-                auto_settling = 0;
+-                schedule_work(&clean_after_work);   /* runs once this write's BUSY is over */
+-            }
+             if (eink_partial_refresh(hw, spi, b)) {
+                 gTestLastStep = ktime_get();
+                 return 0;
+@@ -1551,24 +1228,12 @@ static int __init meink_hal_init(void)
+ 
+     register_eink_force_full_func(eink_force_full);
+     register_eink_aod_exit_funcs(eink_aod_exit_begin, eink_aod_exit_end);
+-    INIT_WORK(&auto_fast_work, eink_auto_fast_fn);
+-    INIT_DELAYED_WORK(&auto_idle_work, eink_auto_idle_fn);
+-    INIT_WORK(&clean_after_work, eink_clean_after_fn);
+-    INIT_WORK(&enter_after_work, eink_enter_after_fn);
+-    eink_touch_on = input_register_handler(&eink_touch_handler) == 0;
+ 
+     return ret;
+ }
+ 
+ static void __exit meink_hal_exit(void)
+ {
+-    auto_on = 0;
+-    if (eink_touch_on)
+-        input_unregister_handler(&eink_touch_handler);
+-    cancel_delayed_work_sync(&auto_idle_work);
+-    cancel_work_sync(&auto_fast_work);
+-    cancel_work_sync(&clean_after_work);
+-    cancel_work_sync(&enter_after_work);
+     kfree(last_frame);
+     kfree(pend_frame);
+     last_frame = NULL;
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 76ad74b3e..46fb24a3d 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -2008,11 +2008,6 @@ static const EinkCallbackTable_t kd_table = {
+ 
+ /* ---------------------------------------------------- what the loader uses */
+ 
+-static void op_skip_next_clear(void)
+-{
+-    kr.skip_clear = 1;
+-}
+-
+ static void op_want_next_clear(void)
+ {
+     kr.skip_clear = 0;
+@@ -2101,7 +2096,6 @@ static int op_stale(void)
+ 
+ static const struct kompakt_eink_ops kd_ops_open = {
+     .frame = kd_frame,
+-    .skip_next_clear = op_skip_next_clear,
+     .want_next_clear = op_want_next_clear,
+     .aod = kd_aod,
+     .lut_begin = op_lut_begin,
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.h b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+index c38039a4d..13244b935 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.h
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+@@ -10,9 +10,7 @@
+ struct kompakt_eink_ops {
+     /* mtkfb's frame entry, in place of meink's eink_update_screen */
+     int (*frame)(void *argb);
+-    /* the next manual switch to a fast waveform skips its clear */
+-    void (*skip_next_clear)(void);
+-    /* or runs it, whatever was asked before: AOD over an awake screen */
++    /* the next switch to a fast waveform runs its black and white clear: AOD over an awake screen */
+     void (*want_next_clear)(void);
+     /* mtkfb's AOD entry, in place of meink's eink_always_on_display */
+     int (*aod)(unsigned int on);
+diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
+index 84fb98d35..144f1faa9 100644
+--- a/drivers/misc/mudita/eink_loader/loader.c
++++ b/drivers/misc/mudita/eink_loader/loader.c
+@@ -44,11 +44,6 @@ do {    if (x) break;                                                   \
+ /* Helper to get Eink API via eink_getCallback */
+ #define EINK_CB eink_getCallback()
+ 
+-/*
+- * Auto mode, selected by writing this name to waveform_mode. Stock meink does
+- * not know it, so the read-back keeps the old mode. See docs/E-inkdriver.md.
+- */
+-#define KOMPAKT_AUTO_NAME "KAUTO"
+ 
+ /* Kompakt: ordered (Bayer) dithering in the loader instead of meink's Floyd-Steinberg. */
+ #define KOMPAKT_FB_W     480
+@@ -57,9 +52,6 @@ do {    if (x) break;                                                   \
+ static int kompakt_dither;              /* kompakt_wf_dither: 0 meink FS, 1 Bayer 8x8, 2 Bayer 4x4, 3 Atkinson over Bayer, 4 blue noise */
+ static int kompakt_dither_req;          /* the dither type last asked for, by the app or Auto */
+ static bool kompakt_bayer_on;
+-static bool kompakt_wf_auto_on;         /* Auto is on: A2 no shorter than the band's own */
+-static bool kompakt_tone_fast;          /* Auto moving: dither on Fast + dither's curve, not the mode's */
+-static bool kompakt_plain;              /* Auto moving with Normal: plain diffusion, no grid */
+ static u8 *kompakt_bayer_buf;
+ static unsigned int kompakt_cut_lo = 48;    /* kompakt_wf_dither_cut: at or below goes black */
+ static unsigned int kompakt_cut_hi = 208;   /* at or above goes white; only greys in between are patterned */
+@@ -166,9 +158,6 @@ static const u8 kompakt_bayer4[16] = {
+ /* Kompakt: the open driver draws; what it offers the loader. */
+ static const struct kompakt_eink_ops *kops;
+ 
+-extern void eink_auto_enable(int on, void (*apply)(int state));
+-extern int  eink_auto_state(void);
+-
+ /* Replace all Eink* calls with EINK_CB->* */
+ #define EinkInit                EINK_CB->init
+ #define EinkDeinit              EINK_CB->deinit
+@@ -300,10 +289,6 @@ static void kompakt_tone(u8 *t)
+ 
+     for (i = 0; i < 256; i++)
+         t[i] = READ_ONCE(src[i]);
+-    /* Fast + dither's curve: gamma 0.50 (v squared) and contrast 1.2, as meink builds it. */
+-    if (READ_ONCE(kompakt_tone_fast))
+-        for (i = 0; i < 256; i++)
+-            t[i] = min(255u, i * i / 255 * 12 / 10);
+ }
+ 
+ /*
+@@ -381,8 +366,7 @@ static void *kompakt_hybrid(const void *src)
+         s16 *e0 = kompakt_err + (y % 3) * KOMPAKT_ERR_ROW + 2;
+         s16 *e1 = kompakt_err + ((y + 1) % 3) * KOMPAKT_ERR_ROW + 2;
+         s16 *e2 = kompakt_err + ((y + 2) % 3) * KOMPAKT_ERR_ROW + 2;
+-        static const s16 mid[8] = { 128, 128, 128, 128, 128, 128, 128, 128 };
+-        const s16 *row = READ_ONCE(kompakt_plain) ? mid : kompakt_hthr + (y & 7) * 8;
++        const s16 *row = kompakt_hthr + (y & 7) * 8;
+ 
+         memset(e2 - 2, 0, KOMPAKT_ERR_ROW * sizeof(s16));  /* it held row y - 1 */
+         for (x = 0; x < KOMPAKT_FB_W; x++, in++, out++) {
+@@ -457,193 +441,12 @@ static void *kompakt_bayer(const void *src)
+     return kompakt_bayer_buf;
+ }
+ 
+-/* Each pixel to pure black or white on its toned grey, as meink's 1 bpp path cuts it. */
+-static void *kompakt_mono(const void *src)
+-{
+-    const u32 *in = src;
+-    u32 *out;
+-    unsigned int i;
+-    u8 tone[256];
+-
+-    kompakt_tone(tone);
+-    if (!kompakt_bayer_buf)
+-        kompakt_bayer_buf = vmalloc(KOMPAKT_FB_BYTES);
+-    if (!kompakt_bayer_buf)
+-        return NULL;
+-    out = (u32 *)kompakt_bayer_buf;
+-    for (i = 0; i < KOMPAKT_FB_W * KOMPAKT_FB_H; i++)
+-        out[i] = (in[i] & 0xff000000) | (kompakt_toned(in[i], tone) >= 128 ? 0x00ffffff : 0);
+-    return kompakt_bayer_buf;
+-}
+-
+-/* The frame as the user's dither pattern draws it; Normal is meink's diffusion, which plain Atkinson stands in for. */
+-static void *kompakt_pattern(const void *src)
+-{
+-    int mode = READ_ONCE(kompakt_dither);
+-    void *out;
+-
+-    WRITE_ONCE(kompakt_plain, mode == 0);
+-    out = (mode == 0 || mode == 3) ? kompakt_hybrid(src) : kompakt_bayer(src);
+-    WRITE_ONCE(kompakt_plain, false);
+-    return out;
+-}
+-
+-/* Auto's frame while moving or entering: Fast + dither's, its curve and the user's pattern. NULL: the frame goes out as it is. */
+-static void *kompakt_auto_frame(const void *src, int state)
+-{
+-    void *out;
+-
+-    if (state != 1 && state != 3)
+-        return NULL;
+-    WRITE_ONCE(kompakt_tone_fast, true);
+-    out = kompakt_pattern(src);
+-    WRITE_ONCE(kompakt_tone_fast, false);
+-    return out;
+-}
+-
+-/*
+- * A cleanup into a fast mode draws the frame as that mode will, so the pass
+- * takes every pixel to its final black or white and the fast waveform that
+- * follows has nothing left to move. NULL: not cleaning into a fast mode.
+- */
+-static int kompakt_clean_next = -1;
+-
+-static void *kompakt_clean_frame(const void *src)
+-{
+-    int t = READ_ONCE(kompakt_clean_next);
+-
+-    if (t < 0 || t >= kEinkWaveformGC16)
+-        return NULL;
+-    if (READ_ONCE(kompakt_bayer_on) || READ_ONCE(kompakt_dither_req))
+-        return kompakt_pattern(src);
+-    return kompakt_mono(src);
+-}
+-
+-/* A switch to a fast type clears black then white first; the driver skips that once when this is set. */
+-static void kompakt_skip_clear(void)
+-{
+-    kops->skip_next_clear();
+-}
+-
+-/*
+- * Auto's states. 3 entering: the movement's first frame in DU2, which takes
+- * any grey to black or white, so the still page leaves no ghost. 1 moving: A2
+- * at 1 bpp, the user's Fast speed but no shorter than the band's own. Both
+- * dither the frame as Fast + dither and skip meink's black and white clear. 0
+- * settling: one pass of the cleanup table over the whole screen at 4 bpp. 2
+- * still: GL16. Gamma, contrast and brightness are left as the user set them.
+- */
+-static void kompakt_auto_set(int state)
+-{
+-    const EinkCallbackTable_t *cb = eink_getCallback();
+-    static const int wf[] = { kEinkWaveformGC16, kEinkWaveformA2, kEinkWaveformGL16, kEinkWaveformDU2 };
+-    bool fast = state == 1 || state == 3;
+-
+-    if (cb == NULL || g_einkData.einkDrv == 0 || state < 0 || state > 3)
+-        return;
+-    if (!cb->setWaveformType || !cb->setBpp || !cb->setDitheringType)
+-        return;
+-
+-    if (fast)
+-        kompakt_skip_clear();
+-    EinkSetWaveformType(g_einkData.einkDrv, wf[state]);
+-    EinkSetBpp(g_einkData.einkDrv, fast ? 1 : 4);
+-    kompakt_set_dither(kEinkDitheringTypeNotSpecified);
+-}
+-
+-/*
+- * The HAL asks for a state from its own work items; the frame path sets it just
+- * before the next frame goes to meink, so every frame meets the waveform it was
+- * meant for and a late switch cannot land in the middle of the next movement.
+- */
+-static int kompakt_auto_want = -1;
+-static int kompakt_auto_cur = -1;
+-
+-static void kompakt_auto_apply(int state)
+-{
+-    WRITE_ONCE(kompakt_auto_want, state);
+-}
+-
+-static int kompakt_wf_cleanup(void);
+-static void kompakt_wf_cleanup_end(void);
+-static int kompakt_wf_auto(bool on);
+-extern void eink_clean_arm(void (*done)(void));
+-
+-/*
+- * The waveform last written to waveform_mode; -1 none yet. Not meink's own read-back:
+- * during a cleanup or Auto's settle pass that is the cleanup slot, not the mode.
+- */
+-static int kompakt_mode_type = -1;
+-
+-/* After the cleanup's refresh: back to the waveform it was asked for (kompakt_clean_next), without meink's clear. */
+-static void kompakt_clean_done(void)
+-{
+-    int t = xchg(&kompakt_clean_next, -1);
+-    int st = eink_auto_state();
+-
+-    if (st) {
+-        kompakt_auto_apply(st == 2 ? 1 : 2);   /* moving or still; the frame path loads it */
+-        kompakt_request_repaint();
+-        return;
+-    }
+-    if (t < 0)
+-        return;
+-    if (t < kEinkWaveformGC16)
+-        kompakt_skip_clear();
+-    EinkSetWaveformType(g_einkData.einkDrv, t);
+-    kompakt_wf_cleanup_end();
+-}
+-
+-/*
+- * Kompakt: the ghost cleanup, GC16's slot holding GL16 with white pushed
+- * further white instead of through black: one pass over the whole screen,
+- * no black flash. then: the waveform to end on.
+- */
+-static int kompakt_clean(int then)
+-{
+-    if (kompakt_wf_cleanup())
+-        return -EIO;
+-    WRITE_ONCE(kompakt_clean_next, then);
+-    eink_clean_arm(kompakt_clean_done);
+-    if (eink_auto_state()) {
+-        WRITE_ONCE(kompakt_auto_want, 0);   /* meink is on the cleanup now; the frame path keeps it */
+-        WRITE_ONCE(kompakt_auto_cur, 0);
+-    }
+-    EinkSetWaveformType(g_einkData.einkDrv, kEinkWaveformGC16);
+-    EinkSetBpp(g_einkData.einkDrv, 4);
+-    kompakt_request_repaint();
+-    pr_info("einkclean: cleanup, then waveform %d\n", then);
+-    return 0;
+-}
+-
+-/* Auto on; a re-apply while it is on changes nothing. */
+-static int kompakt_auto_on(void)
+-{
+-    /* Without its cleanup table Auto would settle in stock GC16, a black flash: refuse, the app reads back and falls back. */
+-    if (kompakt_wf_cleanup()) {
+-        pr_err("einkauto: cleanup table not loaded, Auto stays off\n");
+-        return -EIO;
+-    }
+-    if (eink_auto_state())
+-        return 0;
+-    kompakt_wf_auto(true);
+-    WRITE_ONCE(kompakt_auto_want, 2);
+-    WRITE_ONCE(kompakt_auto_cur, 2);
+-    kompakt_auto_set(2);                /* start still */
+-    eink_auto_enable(1, kompakt_auto_apply);
+-    pr_info("einkauto: enabled\n");
+-    return 0;
+-}
+-
+ static ssize_t waveform_type_show(struct device *dev,
+ 				 struct device_attribute *attr,
+ 				 char *buf)
+ {
+     enum EInkWaveformType type;
+ 
+-    if (eink_auto_state())
+-        return snprintf(buf, PAGE_SIZE, "%s\n", KOMPAKT_AUTO_NAME);
+-
+     EinkGetWaveformMode(g_einkData.einkDrv, &type);
+ 	return snprintf(buf, PAGE_SIZE, "%s\n", EinkGetWaveformModeName(type));
+ }
+@@ -655,10 +458,6 @@ static void kompakt_restore_wf(const char *why)
+ {
+     int type = READ_ONCE(kompakt_user_wf);
+ 
+-    if (eink_auto_state()) {
+-        WRITE_ONCE(kompakt_auto_cur, -1);   /* the frame path sets Auto's state again */
+-        return;
+-    }
+     if (type == kEinkWaveformInvalid || g_einkData.einkDrv == 0)
+         return;
+     EinkSetWaveformType(g_einkData.einkDrv, type);
+@@ -687,9 +486,6 @@ static ssize_t kompakt_show_val(char *buf, int err, int v, int which, unsigned i
+ static int kompakt_wake_bpp;            /* 0: nothing to apply at the wake */
+ static int kompakt_wake_dither = -1;    /* -1: nothing to apply at the wake */
+ static int kompakt_wake_dparam = -1;
+-static int kompakt_wake_auto;
+-static int kompakt_wake_clean;
+-static void kompakt_clean_now(void);
+ 
+ static bool kompakt_wait_wake(const char *what)
+ {
+@@ -714,10 +510,6 @@ static void kompakt_wake_apply(void)
+         kompakt_set_dither(dither);
+     if (bpp || param >= 0 || dither >= 0)
+         pr_info("einkwake: wake, held bpp %d dither %d/%d applied\n", bpp, dither, param);
+-    if (xchg(&kompakt_wake_auto, 0))
+-        kompakt_auto_on();
+-    if (xchg(&kompakt_wake_clean, 0))
+-        kompakt_clean_now();
+ }
+ 
+ static ssize_t waveform_type_store(struct device *dev,
+@@ -736,30 +528,10 @@ static ssize_t waveform_type_store(struct device *dev,
+     {
+         typeName[sizeof(typeName) - 1] = '\0';
+     }
+-        
+-    if (strcmp(typeName, KOMPAKT_AUTO_NAME) == 0)
+-    {
+-        int err;
+-
+-        WRITE_ONCE(kompakt_user_wf, kEinkWaveformInvalid);
+-        if (kompakt_wait_wake("auto")) {
+-            WRITE_ONCE(kompakt_wake_auto, 1);
+-            return count;
+-        }
+-        err = kompakt_auto_on();
+-        return err ? err : count;
+-    }
+-    /* Want first, so a frame already past the Auto check sets no state over this mode. */
+-    WRITE_ONCE(kompakt_auto_want, -1);
+-    eink_auto_enable(0, NULL);          /* any explicit mode turns auto off */
+-    WRITE_ONCE(kompakt_auto_cur, -1);
+-    WRITE_ONCE(kompakt_wake_auto, 0);
+-    kompakt_wf_auto(false);
+ 
+     type = EinkDecodeWaveformModeName(typeName);
+     if (type != kEinkWaveformInvalid)
+     {
+-        WRITE_ONCE(kompakt_mode_type, type);
+         WRITE_ONCE(kompakt_user_wf, type);
+         /* Kompakt: asleep, kompakt_restore_wf applies it at the unblank. Leaving GL16 for A2 flashes black and white. */
+         if (!kompakt_wait_wake("waveform")) {
+@@ -1365,30 +1137,12 @@ static BIN_ATTR(sleep_image_stock, S_IRUGO, sleep_image_stock_read, NULL, SLEEPI
+ #define WF_FRAME          64              /* 16 x 16 transitions x 2 bits */
+ #define WF_FRAMES_MAX     (0x4000 / WF_FRAME)
+ #define WF_STOCK_CRC      0x81560321      /* crc32_le(0) of Mudita's meink_lut_value */
+-#define WF_A2_STOCK_N     7
+-#define WF_A2_SHORT_N     5
+-
+-#define WF_GU16           0x1
+-#define WF_A2GREY         0x2
+-#define WF_A2SHORT        0x4
+-/* Kompakt: experimental recipes, dialled from sysfs and carried in the flags word. */
+-#define WF_GL16TRIM       0x8             /* in wf_done: GL16 frames were dropped */
+-#define WF_DU4            0x10            /* the DU2 slot drives every level directly: 4 greys at 2 bpp */
+-#define WF_FG             0x20            /* in wf_done: the DU2 slot holds fast grey */
+-#define WF_A2MOVE         0x40            /* A2 also drives grey sources to black or white */
+-#define WF_CLEAN          0x80            /* the GC16 slot holds the ghost cleanup */
+-#define WF_FGP_SHIFT      17              /* fast grey: frames up from black to the lightest dark grey, 0 = off */
+-#define WF_FGP_MASK       0x7u
+-#define WF_FGP(flags)     (((flags) >> WF_FGP_SHIFT) & WF_FGP_MASK)
+-#define WF_FGL_SHIFT      20              /* fast grey: frames down from white to the darkest light grey, 0 = as dark */
+-#define WF_FGL(flags)     (((flags) >> WF_FGL_SHIFT) & WF_FGP_MASK)
++
++#define WF_GU16           0x1             /* GL16 leaves unchanged pixels undriven */
++#define WF_A2SHORT        0x4             /* in wf_done: A2 runs at another frame count */
+ #define WF_A2N_SHIFT      8               /* A2 frame count, 0 = the band's own */
+ #define WF_A2N_MASK       0xfu
+-#define WF_GLT_SHIFT      12              /* GL16 frames dropped from the end, 0 = none */
+-#define WF_GLT_MASK       0x1fu
+ #define WF_A2N(flags)     (((flags) >> WF_A2N_SHIFT) & WF_A2N_MASK)
+-#define WF_GLT(flags)     (((flags) >> WF_GLT_SHIFT) & WF_GLT_MASK)
+-#define WF_GL16_MIN_N     4               /* never trim a GL16 record below this */
+ 
+ /*
+  * Kompakt: the fewest A2 frames each temperature band stays clean at, 5/7 of the
+@@ -1418,19 +1172,6 @@ static void wf_put(u8 *rec, unsigned int f, unsigned int s, unsigned int t, unsi
+     *p = (*p & ~(3u << sh)) | (code << sh);
+ }
+ 
+-/* Frames towards white minus frames towards black. */
+-static int wf_net(const u8 *rec, unsigned int s, unsigned int t)
+-{
+-    unsigned int f, c;
+-    int net = 0;
+-
+-    for (f = 0; f < rec[0]; f++) {
+-        c = wf_get(rec, f, s, t);
+-        net += (c == 2) - (c == 1);
+-    }
+-    return net;
+-}
+-
+ /* Which table a record holds, from its content alone; WF_OTHER when unsure. */
+ static int wf_classify(const u8 *rec)
+ {
+@@ -1492,162 +1233,40 @@ static unsigned int wf_build(u8 *out, const u8 *stock, const u8 *cls,
+ {
+     const u8 *src = stock + idx * WF_REC;
+     unsigned int group = idx / WF_BANDS, band = idx % WF_BANDS;
+-    unsigned int gl = WF_GL16 * WF_BANDS + band;
+-    unsigned int n = src[0], nn = n, done = 0, f, s, w, b;
+-    int nw, nb;
++    unsigned int n = src[0], nn, f, s, w;
+ 
+     memcpy(out, src, WF_REC);
+     if (cls[idx] != group)
+         return 0;                               /* content disagrees with its slot */
+ 
+     if (group == WF_GL16) {
+-        unsigned int trim = WF_GLT(flags);
+-
+-        /* Kompakt: drop the last frames of the recipe; the tail past the record must stay zero. */
+-        if (trim && n > trim && n - trim >= WF_GL16_MIN_N) {
+-            nn = n - trim;
+-            memset(out + 1 + nn * WF_FRAME, 0, (n - nn + 1) * WF_FRAME);
+-            out[0] = nn;
+-            done |= WF_GL16TRIM;
+-        }
+-        if (flags & WF_GU16) {
+-            for (f = 0; f < nn; f++)
+-                for (s = 0; s < 16; s++)
+-                    wf_put(out, f, s, s, 0);
+-            done |= WF_GU16;
+-        }
+-        return done;
+-    }
+-    if (group == WF_DU2 && WF_FGP(flags)) {
+-        unsigned int a2 = WF_A2 * WF_BANDS + band, a, d, l, k, e, t, nf;
+-
+-        if (cls[a2] != WF_A2)
+-            return 0;
+-        /*
+-         * Kompakt: fast grey, Caster's recipe at 4 bits. A changed pixel is first
+-         * driven all the way to black (targets 0..7) or white (8..15) for the band's
+-         * A2 run, which erases its history, rests a frame, then is pushed back
+-         * towards its grey: up to d frames from black, up to l from white, more for
+-         * a grey further from its extreme. d = l = 3 gives eight distinct levels.
+-         */
+-        a = stock[a2 * WF_REC];
+-        d = WF_FGP(flags);
+-        l = WF_FGL(flags) ? WF_FGL(flags) : d;
+-        nf = a + 1 + (max(d, l) * a + WF_A2_STOCK_N - 1) / WF_A2_STOCK_N;
+-        if (nf + 1 > WF_FRAMES_MAX)
+-            return 0;
+-        memset(out + 1, 0, (max(n, nf) + 1) * WF_FRAME);
+-        out[0] = nf;
+-        for (s = 0; s < 16; s++)
+-            for (t = 0; t < 16; t++) {
+-                if (s == t)
+-                    continue;                   /* unchanged pixels are left alone */
+-                e = t >= 8 ? 15 : 0;
+-                k = t == 0 || t == 15 ? 0 : t < 8 ? (t * d + 6) / 7 : ((15 - t) * l + 6) / 7;
+-                k = (k * a + WF_A2_STOCK_N - 1) / WF_A2_STOCK_N;    /* colder bands run longer, like A2 */
+-                for (f = 0; s != e && f < a; f++)
+-                    wf_put(out, f, s, t, e ? 2 : 1);
+-                for (f = 0; f < k; f++)
+-                    wf_put(out, a + 1 + f, s, t, e ? 1 : 2);
+-            }
+-        return WF_FG;
+-    }
+-    if (group == WF_DU2) {
+-        const u8 *g16 = stock + gl * WF_REC;
+-        int v[16], k;
+-        unsigned int t;
+-
+-        if (!(flags & WF_DU4) || cls[gl] != WF_GL16)
+-            return 0;
+-        /* Kompakt: one charge potential per level, read from this band's GL16; the family fits it exactly. */
+-        v[0] = 0;                               /* black itself: (0,0) carries a stock -1 in bands 8-10 */
+-        for (t = 1; t < 16; t++)
+-            v[t] = wf_net(g16, 0, t);
+-        for (s = 0; s < 16; s++)
+-            for (t = 0; t < 16; t++)
+-                if (s != t && (wf_net(g16, s, t) != v[t] - v[s] || abs(v[t] - v[s]) > (int)n))
+-                    return 0;                   /* not the balanced family, or longer than DU2: stay stock */
+-        memset(out + 1, 0, (n + 1) * WF_FRAME);
+-        out[0] = n;
+-        /* One straight push of |V(dst) - V(src)| frames, no reversals: unchanged pixels are left alone. */
+-        for (s = 0; s < 16; s++)
+-            for (t = 0; t < 16; t++) {
+-                k = v[t] - v[s];
+-                for (f = 0; s != t && f < (unsigned int)abs(k); f++)
+-                    wf_put(out, f, s, t, k > 0 ? 2 : 1);
+-            }
+-        return WF_DU4;
+-    }
+-    if (group == WF_GC16 && (flags & WF_CLEAN)) {
+-        const u8 *g16 = stock + gl * WF_REC;
+-        unsigned int a2 = WF_A2 * WF_BANDS + band, k;
+-
+-        if (cls[gl] != WF_GL16 || cls[a2] != WF_A2 || g16[0] != n)
++        if (!(flags & WF_GU16))
+             return 0;
+-        /*
+-         * Kompakt: the ghost cleanup. Stock GL16 for every pixel, so each grey and
+-         * black is re-driven exactly, and white to white, which GL16 leaves alone and
+-         * GC16 sends through black, gets a short push further white instead: what a
+-         * fast waveform left on a white background goes, without a black flash.
+-         */
+-        memcpy(out + 1, g16 + 1, (n + 1) * WF_FRAME);
+-        k = (4 * stock[a2 * WF_REC] + WF_A2_STOCK_N - 1) / WF_A2_STOCK_N;
+-        for (f = 0; f < k && f < n; f++)
+-            wf_put(out, f, 15, 15, 2);
+-        return WF_CLEAN;
++        for (f = 0; f < n; f++)
++            for (s = 0; s < 16; s++)
++                wf_put(out, f, s, s, 0);
++        return WF_GU16;
+     }
+     if (group != WF_A2)
+         return 0;
+ 
+     /*
+      * Kompakt: the count asked for, 2 to 11, but no fewer than the band's floor, which never
+-     * lengthens a band past its own count; 0 leaves the band alone. a2short is 5.
++     * lengthens a band past its own count; 0 leaves the band alone.
+      */
+     w = WF_A2N(flags);
+     if (w)
+         w = max(w, min(READ_ONCE(a2_min[band]), n));
+-    if (w && w != n) {
+-        nn = w;
+-        done |= WF_A2SHORT;
+-    }
+-    if ((flags & WF_A2GREY) && cls[gl] == WF_GL16) {
+-        done |= WF_A2GREY;
+-        for (s = 1; s < 15; s++)
+-            if (wf_net(stock + gl * WF_REC, s, 15) < 0 ||
+-                wf_net(stock + gl * WF_REC, s, 0) > 0)
+-                done &= ~WF_A2GREY;             /* not the monotone family: skip */
+-    }
+-    if (flags & WF_A2MOVE)
+-        done |= WF_A2MOVE;
+-    if (!done)
++    if (!w || w == n)
+         return 0;
+-
++    nn = w;
+     memset(out + 1, 0, (max(n, nn) + 1) * WF_FRAME);
+     out[0] = nn;
+     for (f = 0; f < nn; f++) {
+         wf_put(out, f, 0, 15, 2);
+         wf_put(out, f, 15, 0, 1);
+     }
+-    if (done & WF_A2GREY) {
+-        for (s = 1; s < 15; s++) {
+-            nw = wf_net(stock + gl * WF_REC, s, 15);
+-            nb = -wf_net(stock + gl * WF_REC, s, 0);
+-            w = min_t(unsigned int, nn, nw);
+-            b = min_t(unsigned int, nn, nb);
+-            for (f = 0; f < w; f++)
+-                wf_put(out, f, s, 15, 2);
+-            for (f = 0; f < b; f++)
+-                wf_put(out, f, s, 0, 1);
+-        }
+-    }
+-    /* Kompakt: a pixel left grey by a greyscale refresh goes to black or white too, instead of sticking. */
+-    if (done & WF_A2MOVE)
+-        for (s = 1; s < 15; s++)
+-            for (f = 0; f < nn; f++) {
+-                wf_put(out, f, s, 15, 2);
+-                wf_put(out, f, s, 0, 1);
+-            }
+-    return done;
++    return WF_A2SHORT;
+ }
+ 
+ static DEFINE_MUTEX(wf_mutex);
+@@ -1710,9 +1329,6 @@ static int wf_apply(unsigned int flags)
+     int err;
+     u8 *work;
+ 
+-    /* Kompakt: Auto moves at the band's own A2 length or longer, whatever the Fast speed. */
+-    if (READ_ONCE(kompakt_wf_auto_on) && WF_A2N(flags) && WF_A2N(flags) < 7)
+-        flags &= ~(WF_A2N_MASK << WF_A2N_SHIFT);
+     if (!wf_live) {
+         if (!flags)
+             return 0;
+@@ -1732,40 +1348,8 @@ static int wf_apply(unsigned int flags)
+     if (err)
+         pr_err("kompakt-wf: transforms not applied (err %d)\n", err);
+     else
+-        pr_info("kompakt-wf: gu16=%d du4=%d a2frames=%u gl16trim=%u, %u record(s) rewritten, open driver re-uploads\n",
+-                !!(flags & WF_GU16), !!(flags & WF_DU4), WF_A2N(flags), WF_GLT(flags), changed);
+-    return err;
+-}
+-
+-/* The cleanup table and A2's grey release, which the cleanup and Auto rely on; they stay on. Nonzero when they could not be. */
+-static int kompakt_wf_cleanup(void)
+-{
+-    unsigned int flags;
+-    int err = 0;
+-
+-    mutex_lock(&wf_mutex);
+-    flags = wf_flags | WF_CLEAN | WF_A2MOVE;
+-    if (flags != wf_flags) {
+-        err = wf_apply(flags);
+-        if (!err)
+-            WRITE_ONCE(wf_flags, flags);
+-    }
+-    mutex_unlock(&wf_mutex);
+-    return err;
+-}
+-
+-/* Auto on or off: A2 again at the length that mode may use, if the Fast speed is below it. */
+-static int kompakt_wf_auto(bool on)
+-{
+-    int err = 0;
+-
+-    mutex_lock(&wf_mutex);
+-    if (READ_ONCE(kompakt_wf_auto_on) != on) {
+-        WRITE_ONCE(kompakt_wf_auto_on, on);
+-        if (WF_A2N(wf_flags) && WF_A2N(wf_flags) < 7)
+-            err = wf_apply(wf_flags);
+-    }
+-    mutex_unlock(&wf_mutex);
++        pr_info("kompakt-wf: gu16=%d a2frames=%u, %u record(s) rewritten, open driver re-uploads\n",
++                !!(flags & WF_GU16), WF_A2N(flags), changed);
+     return err;
+ }
+ 
+@@ -1810,15 +1394,6 @@ static int wf_set(unsigned int flags)
+     return err;
+ }
+ 
+-/* Kompakt: after a cleanup the GC16 slot is the deep clear again and A2 stock: nothing of it stays on. */
+-static void kompakt_wf_cleanup_end(void)
+-{
+-    mutex_lock(&wf_mutex);
+-    if (wf_base() & (WF_CLEAN | WF_A2MOVE))
+-        wf_set(wf_base() & ~(WF_CLEAN | WF_A2MOVE));
+-    mutex_unlock(&wf_mutex);
+-}
+-
+ static void kompakt_wf_wake(struct work_struct *work)
+ {
+     mutex_lock(&wf_mutex);
+@@ -1872,15 +1447,6 @@ static ssize_t kompakt_wf_a2frames_store(struct device *dev, struct device_attri
+ {
+     return wf_store_val(buf, count, WF_A2N_SHIFT, WF_A2N_MASK, 2, 11);
+ }
+-static ssize_t kompakt_wf_gl16trim_show(struct device *dev, struct device_attribute *attr, char *buf)
+-{
+-    return wf_show_val(buf, WF_GLT_SHIFT, WF_GLT_MASK);
+-}
+-static ssize_t kompakt_wf_gl16trim_store(struct device *dev, struct device_attribute *attr,
+-                                         const char *buf, size_t count)
+-{
+-    return wf_store_val(buf, count, WF_GLT_SHIFT, WF_GLT_MASK, 1, 24);
+-}
+ 
+ static ssize_t kompakt_wf_dither_show(struct device *dev, struct device_attribute *attr, char *buf)
+ {
+@@ -1900,83 +1466,6 @@ static ssize_t kompakt_wf_dither_store(struct device *dev, struct device_attribu
+     return count;
+ }
+ 
+-/* Kompakt: writing 1 runs the ghost cleanup once and returns to the current waveform. */
+-static ssize_t kompakt_clean_store(struct device *dev, struct device_attribute *attr,
+-                                   const char *buf, size_t count)
+-{
+-    enum EInkWaveformType type = kEinkWaveformInvalid;
+-    unsigned int v;
+-    int err;
+-
+-    if (kstrtouint(buf, 10, &v) || v != 1)
+-        return -EINVAL;
+-    if (kompakt_wait_wake("cleanup")) {
+-        WRITE_ONCE(kompakt_wake_clean, 1);
+-        return count;
+-    }
+-    if (!eink_auto_state()) {
+-        type = READ_ONCE(kompakt_mode_type);
+-        if (type < 0)                   /* no mode written since boot: meink's own */
+-            EinkGetWaveformMode(g_einkData.einkDrv, &type);
+-    }
+-    err = kompakt_clean(type);          /* Auto: -1, its own state follows */
+-    return err ? err : count;
+-}
+-
+-/* The cleanup held while asleep, at the unblank. */
+-static void kompakt_clean_now(void)
+-{
+-    enum EInkWaveformType type = kEinkWaveformInvalid;
+-
+-    if (!eink_auto_state()) {
+-        type = READ_ONCE(kompakt_mode_type);
+-        if (type < 0)
+-            EinkGetWaveformMode(g_einkData.einkDrv, &type);
+-    }
+-    kompakt_clean(type);
+-}
+-
+-/* Kompakt: fast grey in the DU2 slot; the value is the grey pulse in frames, 0 off. */
+-static ssize_t kompakt_wf_fgrey_show(struct device *dev, struct device_attribute *attr, char *buf)
+-{
+-    return wf_show_val(buf, WF_FGP_SHIFT, WF_FGP_MASK);
+-}
+-static ssize_t kompakt_wf_fgrey_store(struct device *dev, struct device_attribute *attr,
+-                                      const char *buf, size_t count)
+-{
+-    return wf_store_val(buf, count, WF_FGP_SHIFT, WF_FGP_MASK, 1, 7);
+-}
+-
+-static ssize_t kompakt_wf_fgrey_light_show(struct device *dev, struct device_attribute *attr, char *buf)
+-{
+-    return wf_show_val(buf, WF_FGL_SHIFT, WF_FGP_MASK);
+-}
+-static ssize_t kompakt_wf_fgrey_light_store(struct device *dev, struct device_attribute *attr,
+-                                            const char *buf, size_t count)
+-{
+-    return wf_store_val(buf, count, WF_FGL_SHIFT, WF_FGP_MASK, 1, 7);
+-}
+-
+-static ssize_t kompakt_wf_a2move_show(struct device *dev, struct device_attribute *attr, char *buf)
+-{
+-    return wf_show(buf, WF_A2MOVE);
+-}
+-static ssize_t kompakt_wf_a2move_store(struct device *dev, struct device_attribute *attr,
+-                                       const char *buf, size_t count)
+-{
+-    return wf_store(buf, count, WF_A2MOVE);
+-}
+-
+-static ssize_t kompakt_wf_du4_show(struct device *dev, struct device_attribute *attr, char *buf)
+-{
+-    return wf_show(buf, WF_DU4);
+-}
+-static ssize_t kompakt_wf_du4_store(struct device *dev, struct device_attribute *attr,
+-                                    const char *buf, size_t count)
+-{
+-    return wf_store(buf, count, WF_DU4);
+-}
+-
+ static ssize_t kompakt_wf_gu16_show(struct device *dev, struct device_attribute *attr, char *buf)
+ {
+     return wf_show(buf, WF_GU16);
+@@ -1988,42 +1477,8 @@ static ssize_t kompakt_wf_gu16_store(struct device *dev, struct device_attribute
+     return wf_store(buf, count, WF_GU16);
+ }
+ 
+-static ssize_t kompakt_wf_a2grey_show(struct device *dev, struct device_attribute *attr, char *buf)
+-{
+-    return wf_show(buf, WF_A2GREY);
+-}
+-
+-static ssize_t kompakt_wf_a2grey_store(struct device *dev, struct device_attribute *attr,
+-                                       const char *buf, size_t count)
+-{
+-    return wf_store(buf, count, WF_A2GREY);
+-}
+-
+-static ssize_t kompakt_wf_a2short_show(struct device *dev, struct device_attribute *attr, char *buf)
+-{
+-    return snprintf(buf, PAGE_SIZE, "%d\n", WF_A2N(READ_ONCE(wf_flags)) == WF_A2_SHORT_N);
+-}
+-static ssize_t kompakt_wf_a2short_store(struct device *dev, struct device_attribute *attr,
+-                                        const char *buf, size_t count)
+-{
+-    int on;
+-
+-    /* Kompakt: the old switch is a2frames 5 or stock. */
+-    if (kstrtoint(buf, 10, &on) || (on != 0 && on != 1))
+-        return -EINVAL;
+-    return wf_store_val(on ? "5" : "0", count, WF_A2N_SHIFT, WF_A2N_MASK, 2, 6);
+-}
+-
+ static DEVICE_ATTR(kompakt_wf_gu16, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_gu16_show, kompakt_wf_gu16_store);
+-static DEVICE_ATTR(kompakt_wf_du4, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_du4_show, kompakt_wf_du4_store);
+-static DEVICE_ATTR(kompakt_wf_fgrey, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_fgrey_show, kompakt_wf_fgrey_store);
+-static DEVICE_ATTR(kompakt_clean, S_IWUSR|S_IWGRP, NULL, kompakt_clean_store);
+-static DEVICE_ATTR(kompakt_wf_fgrey_light, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_fgrey_light_show, kompakt_wf_fgrey_light_store);
+-static DEVICE_ATTR(kompakt_wf_a2move, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_a2move_show, kompakt_wf_a2move_store);
+-static DEVICE_ATTR(kompakt_wf_a2grey, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_a2grey_show, kompakt_wf_a2grey_store);
+-static DEVICE_ATTR(kompakt_wf_a2short, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_a2short_show, kompakt_wf_a2short_store);
+ static DEVICE_ATTR(kompakt_wf_a2frames, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_a2frames_show, kompakt_wf_a2frames_store);
+-static DEVICE_ATTR(kompakt_wf_gl16trim, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_gl16trim_show, kompakt_wf_gl16trim_store);
+ static DEVICE_ATTR(kompakt_wf_dither, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_dither_show, kompakt_wf_dither_store);
+ 
+ static ssize_t kompakt_wf_dither_cut_show(struct device *dev, struct device_attribute *attr, char *buf)
+@@ -2153,15 +1608,7 @@ static struct attribute *einkinfo_attrs[] = {
+     &dev_attr_temperature_offset.attr,
+     &dev_attr_refresh_time.attr,
+     &dev_attr_kompakt_wf_gu16.attr,
+-    &dev_attr_kompakt_wf_du4.attr,
+-    &dev_attr_kompakt_wf_fgrey.attr,
+-    &dev_attr_kompakt_clean.attr,
+-    &dev_attr_kompakt_wf_fgrey_light.attr,
+-    &dev_attr_kompakt_wf_a2move.attr,
+-    &dev_attr_kompakt_wf_a2grey.attr,
+-    &dev_attr_kompakt_wf_a2short.attr,
+     &dev_attr_kompakt_wf_a2frames.attr,
+-    &dev_attr_kompakt_wf_gl16trim.attr,
+     &dev_attr_kompakt_wf_dither.attr,
+     &dev_attr_kompakt_wf_dither_cut.attr,
+     &dev_attr_kompakt_wf_dither_step.attr,
+@@ -2365,8 +1812,7 @@ static void kompakt_redraw_check(struct work_struct *w)
+     int stale = 0;
+     bool wake;
+ 
+-    if (atomic_read(&kompakt_asleep) || atomic_read(&kompakt_hold) || eink_auto_state() ||
+-        READ_ONCE(kompakt_clean_next) >= 0)
++    if (atomic_read(&kompakt_asleep) || atomic_read(&kompakt_hold))
+         return;
+     stale = kops->stale();
+     if (stale == 2 && kompakt_stale_tries++ < 30) {     /* still drawing: ask again */
+@@ -2403,7 +1849,7 @@ static void kompakt_mode_touch(void)
+ static void kompakt_wake_settle(void)
+ {
+     int wf = READ_ONCE(kompakt_user_wf);
+-    int fast = !eink_auto_state() && (wf == kEinkWaveformInvalid || wf < kEinkWaveformGC16);
++    int fast = wf == kEinkWaveformInvalid || wf < kEinkWaveformGC16;
+     int need = kops->wake(fast);
+ 
+     WRITE_ONCE(kompakt_wake_need, need);
+@@ -2509,23 +1955,7 @@ static int kompakt_update(void *ptr)
+         return 0;
+     }
+     atomic_inc(&kompakt_wake_frames);
+-    if (READ_ONCE(kompakt_clean_next) >= 0) {
+-        void *d = kompakt_clean_frame(ptr);
+-
+-        if (d)
+-            ptr = d;
+-    } else if (eink_auto_state()) {
+-        int want = READ_ONCE(kompakt_auto_want);
+-        void *d;
+-
+-        if (want >= 0 && want != kompakt_auto_cur) {
+-            kompakt_auto_set(want);
+-            WRITE_ONCE(kompakt_auto_cur, want);
+-        }
+-        d = kompakt_auto_frame(ptr, READ_ONCE(kompakt_auto_cur));
+-        if (d)
+-            ptr = d;
+-    } else if (READ_ONCE(kompakt_bayer_on)) {
++    if (READ_ONCE(kompakt_bayer_on)) {
+         void *d = READ_ONCE(kompakt_dither) == 3 ? kompakt_hybrid(ptr) : kompakt_bayer(ptr);
+ 
+         if (d)

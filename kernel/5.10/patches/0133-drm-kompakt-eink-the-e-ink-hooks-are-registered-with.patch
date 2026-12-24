@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 01:07:54 -0800
+Subject: [PATCH] drm: kompakt-eink: the e-ink hooks are registered with their
+ own types
+
+The registration functions took an untyped pointer, as 4.19's mtkfb did
+for meink, and stored it under another type: the frame hook returns int
+but was called as returning void. Each now takes the hook's real type,
+and so does every declaration of them, which CFI needs to let the calls
+through.
+---
+ drivers/gpu/drm/tiny/kompakt-drm.c             | 10 +++++-----
+ drivers/misc/mudita/eink_loader/eink_spi_hal.c |  2 +-
+ drivers/misc/mudita/eink_loader/kompakt_eink.c |  4 ++--
+ drivers/misc/mudita/eink_loader/loader.c       |  6 +++---
+ 4 files changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
+index 7e1a4d54b..e5daf9fa1 100644
+--- a/drivers/gpu/drm/tiny/kompakt-drm.c
++++ b/drivers/gpu/drm/tiny/kompakt-drm.c
+@@ -33,14 +33,14 @@
+ #define HEIGHT	800
+ #define FBSIZE	(WIDTH * HEIGHT * 4)
+ 
+-static void (*eink_update_func)(void *ptr);
++static int (*eink_update_func)(void *frame);
+ static int (*eink_aod_func)(unsigned int enable);
+ static void (*eink_force_full_func)(void);
+ static void (*eink_aod_exit_begin_func)(void);
+ static void (*eink_aod_exit_end_func)(void);
+ static void (*eink_repower_func)(void);
+ 
+-void register_eink_refresh_func(void (*func))
++void register_eink_refresh_func(int (*func)(void *frame))
+ {
+ 	eink_update_func = func;
+ }
+@@ -52,7 +52,7 @@ void unregister_eink_refresh_func(void)
+ }
+ EXPORT_SYMBOL(unregister_eink_refresh_func);
+ 
+-void register_eink_force_full_func(void (*func))
++void register_eink_force_full_func(void (*func)(void))
+ {
+ 	eink_force_full_func = func;
+ }
+@@ -65,13 +65,13 @@ void register_eink_aod_exit_funcs(void (*begin)(void), void (*end)(void))
+ }
+ EXPORT_SYMBOL(register_eink_aod_exit_funcs);
+ 
+-void register_eink_repower_func(void (*func))
++void register_eink_repower_func(void (*func)(void))
+ {
+ 	eink_repower_func = func;
+ }
+ EXPORT_SYMBOL(register_eink_repower_func);
+ 
+-void register_eink_aod_func(void (*func))
++void register_eink_aod_func(int (*func)(unsigned int on))
+ {
+ 	eink_aod_func = func;
+ }
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+index 915df8ce8..697d5a355 100644
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -1525,7 +1525,7 @@ int eink_get_battery_capacity(void)
+ }
+ EXPORT_SYMBOL(eink_get_battery_capacity);
+ 
+-extern void register_eink_force_full_func(void (*func));
++extern void register_eink_force_full_func(void (*func)(void));
+ extern void register_eink_aod_exit_funcs(void (*begin)(void), void (*end)(void));
+ 
+ static int __init meink_hal_init(void)
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 1b18e142a..958ce040f 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -1434,9 +1434,9 @@ static int kd_aod(unsigned int on)
+     return 0;
+ }
+ 
+-extern void register_eink_refresh_func(void (*func));
++extern void register_eink_refresh_func(int (*func)(void *frame));
+ extern void unregister_eink_refresh_func(void);
+-extern void register_eink_aod_func(void (*func));
++extern void register_eink_aod_func(int (*func)(unsigned int on));
+ 
+ static int kd_start(void *spi)
+ {
+diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
+index bb0f4a3f5..84fb98d35 100644
+--- a/drivers/misc/mudita/eink_loader/loader.c
++++ b/drivers/misc/mudita/eink_loader/loader.c
+@@ -2277,7 +2277,7 @@ static struct spi_driver panel_ed043wc5_driver =
+  * DISP_ALIVE resume skips it. wakeup() restarts its frame loop; powerOff(drv, 1)
+  * (power on, despite the name) keeps g_powerOn truthful.
+  */
+-extern void register_eink_repower_func(void (*func));
++extern void register_eink_repower_func(void (*func)(void));
+ 
+ static void kompakt_eink_repower(void)
+ {
+@@ -2304,7 +2304,7 @@ static void kompakt_eink_repower(void)
+  * The hook must be wrapped after EinkInit(), which installs it.
+  * See docs/E-inkdriver.md.
+  */
+-extern void register_eink_refresh_func(void (*func));
++extern void register_eink_refresh_func(int (*func)(void *frame));
+ 
+ static int (*meink_update)(void *ptr);
+ static atomic_t kompakt_powering_down = ATOMIC_INIT(0);
+@@ -2602,7 +2602,7 @@ static struct notifier_block kompakt_powerdown_end_nb = {
+ };
+ 
+ /* After EinkInit(): the driver has registered its hook and notifier by then. */
+-extern void register_eink_aod_func(void (*func));
++extern void register_eink_aod_func(int (*func)(unsigned int on));
+ 
+ static int (*meink_aod)(unsigned int on);
+ 
