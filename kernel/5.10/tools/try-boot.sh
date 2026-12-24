@@ -34,13 +34,6 @@ fi
 # the image
 unpack_bootimg --boot_img "$BAK/boot_b.img" --out "$W/stock" > /dev/null
 gzip -dc "$W/stock/ramdisk" > "$W/rd.cpio"
-for m in meink_hal meink_loader; do
-    python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" lib/modules/$m.ko \
-        "$OUT/drivers/misc/mudita/eink_loader/$m.ko" > /dev/null
-    mv "$W/rd.new" "$W/rd.cpio"
-done
-python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" lib/modules/meink.ko "$OUT/meink.ko" > /dev/null
-mv "$W/rd.new" "$W/rd.cpio"
 # the out-of-tree drivers at post-fs-data (load.sh)
 python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" overlay.d/kompakt510.rc "$HERE/kompakt510.rc" > /dev/null
 gzip -9 -n -c "$W/rd.new" > "$W/ramdisk"

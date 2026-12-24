@@ -11,7 +11,7 @@ connectivity, the e-ink driver) load from `load.sh` at post-fs-data.
 ```
 patches/    the kernel series
 modules/    GPU and connectivity modules, fetched at pinned commits
-tools/      build, meink.ko for 5.10, backup, one test boot, dev.sh, load.sh, fixup.sh; eink-test/ records every panel transfer through a fixed run and compares two runs
+tools/      build, backup, one test boot, dev.sh, load.sh, fixup.sh; eink-test/ records every panel transfer through a fixed run and compares two runs
 hwc/        the display composer (hwcomposer.mt6761.so): SurfaceFlinger's frame into the DRM device
 ```
 
@@ -38,7 +38,7 @@ for now; the vendor's `init.project.rc` loads 4.19 ones. `hwc/build.sh <ndk>` th
 composer over the vendor's by bind mount and open SELinux (`setenforce 0`) until it has policy.
 
 The config is `gki_defconfig`, MediaTek's `k61v1_64_bsp_k510_defconfig`, then `kompakt.config`
-(no LTO, CFI or shadow call stack: the prebuilt `meink.ko` was built without them).
+(no LTO, CFI or shadow call stack: they were off for the prebuilt `meink.ko`, which is no longer loaded).
 
 The in-tree drivers are built in, as 4.19, so first stage loads no modules. Built in, they keep the
 DVFSRC order (see DVFSRC below): `mtk_dramc` and `dvfsrc-opp-mt6761` probe before `mtk-dvfsrc`, and CPU
@@ -189,6 +189,7 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 
 ## Open
 
+- Recovery: the boot ramdisk keeps the stock 4.19 e-ink modules, which do not load on 5.10, so recovery shows nothing.
 - Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
 - Standby: most deep sleeps end within milliseconds, woken by Wi-Fi (`CONN2AP`) or the modem (`CCIF0`).

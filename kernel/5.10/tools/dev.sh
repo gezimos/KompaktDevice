@@ -41,11 +41,11 @@ build() {
 stage() {
     local tree=() ext=() m dep
     for m in "$@"; do   # out-of-tree modules are not in the kernel out dir: take their in-tree dependencies
-        x=$O/vendor-modules/$m.ko; [ -f "$x" ] || x=$O/$m.ko      # out-of-tree, and the converted meink
+        x=$O/vendor-modules/$m.ko                                 # out-of-tree
         if [ -f "$x" ]; then
             ext+=("$m")
             for dep in $(modinfo -F depends "$x" | tr , ' '); do
-                [ -f "$O/vendor-modules/$dep.ko" ] || [ -f "$O/$dep.ko" ] || tree+=("$dep")   # out-of-tree ones are given in order
+                [ -f "$O/vendor-modules/$dep.ko" ] || tree+=("$dep")   # out-of-tree ones are given in order
             done
         else tree+=("$m"); fi
     done
@@ -53,7 +53,7 @@ stage() {
     python3 -I "$T/boot-modules.py" "$O" /tmp/dev-stage "$(rel)" "${tree[@]}" | cut -c1-70
     local d; d=$(ls -d /tmp/dev-stage/lib/modules/*)
     for m in "${ext[@]}"; do
-        x=$O/vendor-modules/$m.ko; [ -f "$x" ] || x=$O/$m.ko
+        x=$O/vendor-modules/$m.ko
         llvm-strip --strip-debug -o "$d/$m.ko" "$x"; echo "$m.ko" >> "$d/modules.load"
     done
     cat > "$d/load.sh" <<'EOF'
