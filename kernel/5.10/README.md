@@ -225,8 +225,8 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   composer and sets SELinux permissive.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint works; whether it still has to be enabled by hand after a boot is unchecked.
-- System always-on display: 4.19 paints in DOZE and sleeps the panel in DOZE_SUSPEND. The composer treats both alike,
-  and its write to the driver's `doze` node (root only) fails. The sleep picture does not use this path.
+- DOZE paints and DOZE_SUSPEND sleeps the panel, as on 4.19; untested, KompaktOS 1.4 shows its always-on display as
+  the sleep picture with the display off and asks for neither.
 - Known warnings at boot: `/proc/mtk_usb` is created by both the PHY and MUSB drivers; `MAINAF` registers twice
   (a static device and the DT node). Both are MediaTek's and were there before.
 - EEM is tested under load at every step and across fast frequency changes, not yet through suspend.

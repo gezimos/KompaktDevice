@@ -29,7 +29,6 @@ namespace {
 constexpr uint32_t W = 480, H = 800;
 constexpr int64_t VSYNC_NS = 16666667;
 constexpr hwc2_display_t DISPLAY = 0;
-constexpr const char *DOZE = "/sys/bus/platform/devices/odm:kompakt-eink/doze";
 
 struct Drm {
 	int fd = -1;
@@ -55,17 +54,6 @@ struct State {
 	int target_fence = -1;
 	unsigned frames = 0;
 } st;
-
-void write_str(const char *path, const char *v)
-{
-	int fd = open(path, O_WRONLY);
-
-	if (fd < 0)
-		return;
-	if (write(fd, v, strlen(v)) < 0)
-		LOGE("write %s: %s", path, strerror(errno));
-	close(fd);
-}
 
 bool drm_init()
 {
@@ -404,17 +392,12 @@ FN(set_power_mode, hwc2_display_t d, int32_t mode)
 	}
 	switch (mode) {
 	case HWC2_POWER_MODE_ON:
-		write_str(DOZE, "0");
+	case HWC2_POWER_MODE_DOZE:      // paints; DOZE_SUSPEND sleeps the panel, as on 4.19
 		if (st.frames)      // at boot the logo stays until there is a frame
 			drm_light(true);
 		break;
 	case HWC2_POWER_MODE_OFF:
-		write_str(DOZE, "0");
-		drm_light(false);
-		break;
-	case HWC2_POWER_MODE_DOZE:
 	case HWC2_POWER_MODE_DOZE_SUSPEND:
-		write_str(DOZE, "1");
 		drm_light(false);
 		break;
 	default:
@@ -460,7 +443,7 @@ FN(present, hwc2_display_t d, int32_t *fence)
 	wait_fence(st.target_fence);
 	st.target_fence = -1;
 	pthread_mutex_lock(&st.lock);
-	if (st.power == HWC2_POWER_MODE_ON && st.target && blit(st.target)) {
+	if ((st.power == HWC2_POWER_MODE_ON || st.power == HWC2_POWER_MODE_DOZE) && st.target && blit(st.target)) {
 		drm.lit ? drm_dirty() : drm_light(true);
 		if (++st.frames % 20 == 1)
 			LOGI("presented %u frames", st.frames);
