@@ -135,6 +135,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0136 | A fast table for A2, off by default (`kompakt_wf_fast`): 55% of each band's frames, at least 4, and every changed level driven to black or white within the stock bound, as InkBoy drives changed pixels to their target. 109 ms per pass instead of 189 at room temperature |
 | 0137 | The e-ink DRM buffers are cached shmem, not write-combined CMA: nothing scans them out by DMA, and the kernel's copy of each frame drops from 16 ms to 2 ms |
 | 0138 | Frames are handed to the panel driver on the high-priority workqueue: 1 ms of waiting instead of 3 |
+| 0139 | No frame delay after a wake: meink held the first frame after an unblank or AOD entry for 250 ms (and an early power-down for a second). Wake key to first image: 540–640 ms before, 277–384 ms after |
+| 0140 | No frame rate cap unless `fps_limit` asks for one: meink slept up to 16 ms after each frame with the screen lock held; the render thread draws the newest frame anyway |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's

@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:52:52 -0800
+Subject: [PATCH] misc: mudita: eink: no frame delay after a wake
+
+meink held the first frame after an unblank or an AOD entry for 250 ms,
+and a power-down that came before it for a second. Measured on 5.10,
+the hold was half of every wake: the first image went out about 600 ms
+after the wake key, 300 ms of them in that sleep with the next frames
+queued behind it. The open driver draws the newest frame whenever the
+panel is free, so an early frame costs at most one pass.
+---
+ drivers/misc/mudita/eink_loader/kompakt_eink.c | 9 ---------
+ 1 file changed, 9 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 663436b54..d643bf4cb 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -1173,7 +1173,6 @@ static struct {
+     int initialised;                    /* Meink +0x48 */
+     int open;                           /* Meink +0x4c */
+     int power_on;                       /* meink's g_powerOn */
+-    int resume_delay;                   /* g_resumeFrameDelayReq */
+     unsigned int fps_sleep_ms;          /* g_fpsLimiterSleepMs */
+ } km = { .fps_sleep_ms = 16 };
+ 
+@@ -1237,10 +1236,6 @@ static int kd_frame(void *argb)
+     s64 ms;
+     int ret;
+ 
+-    if (READ_ONCE(km.resume_delay)) {
+-        msleep(250);
+-        WRITE_ONCE(km.resume_delay, 0);
+-    }
+     t0 = ktime_get();
+     ret = km_write_image(argb);
+     if (km.fps_sleep_ms) {
+@@ -1442,8 +1437,6 @@ static int kd_fb_notify(struct notifier_block *nb, unsigned long event, void *da
+     blank = *(int *)ev->data;
+     if (blank == FB_BLANK_POWERDOWN) {
+         mutex_lock(&kd_sleep_mutex);
+-        if (READ_ONCE(km.resume_delay))
+-            msleep(1000);
+         km_open();
+         if (km.power_on && READ_ONCE(kd_sleep_keep)) {
+             /* E-reader mode: the reading app's page stays; asleep but not on the sleep screen,
+@@ -1485,7 +1478,6 @@ static int kd_fb_notify(struct notifier_block *nb, unsigned long event, void *da
+         kd_sleeping = false;
+         kd_kept = false;
+         kd_sleep_fresh = false;         /* a picture written for this sleep is not the next one's */
+-        WRITE_ONCE(km.resume_delay, 1);
+         km_open();
+         km_set_waveform(2);             /* as meink; the loader's restore and wake() follow */
+         mutex_unlock(&kd_sleep_mutex);
+@@ -1506,7 +1498,6 @@ static int kd_aod(unsigned int on)
+             km.open = 0;
+         }
+     } else {
+-        WRITE_ONCE(km.resume_delay, 1);
+         if (km.initialised && !km.open) {
+             mutex_lock(&kd.api);
+             kd_open();

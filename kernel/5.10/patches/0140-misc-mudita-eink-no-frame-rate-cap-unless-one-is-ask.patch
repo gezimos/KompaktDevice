@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:52:55 -0800
+Subject: [PATCH] misc: mudita: eink: no frame rate cap unless one is asked for
+
+meink slept after each frame until 1/62 s had passed, in the DRM hand-off
+with the screen lock held, so the next frame waited too. The render thread
+draws the newest frame when the panel is free, so the cap only delayed
+frames. fps_limit still sets one.
+---
+ drivers/misc/mudita/eink_loader/kompakt_eink.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index d643bf4cb..241c7bd32 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -1173,8 +1173,8 @@ static struct {
+     int initialised;                    /* Meink +0x48 */
+     int open;                           /* Meink +0x4c */
+     int power_on;                       /* meink's g_powerOn */
+-    unsigned int fps_sleep_ms;          /* g_fpsLimiterSleepMs */
+-} km = { .fps_sleep_ms = 16 };
++    unsigned int fps_sleep_ms;          /* g_fpsLimiterSleepMs, 0 until fps_limit is written */
++} km;
+ 
+ #define KM_HANDLE ((EinkHndl_t)&km)
+ 
