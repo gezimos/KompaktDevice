@@ -4,8 +4,8 @@
 #   try-boot.sh <build out dir> <backup dir> [--go]       write the test boot_b and dtbo_b, then reset
 #   try-boot.sh <build out dir> <backup dir> --restore    put the backed up boot_b and dtbo_b back
 #
-# The test image is the phone's own boot_b with the kernel, the dtb and the three e-ink modules in
-# its ramdisk replaced; header and offsets stay Mudita's, and the command line
+# The test image is the phone's own boot_b with the kernel, the dtb and the e-ink modules recovery
+# loads from the ramdisk replaced; meink.ko stays there as data. Header and offsets stay Mudita's, and the command line
 # after LK's grows the pstore console (LK's values come first, ours win); CMDLINE_EXTRA is appended. Without --go it only
 # builds the image. Writes go through mtkclient in BROM (fastboot refuses them while the bootloader
 # is locked): with the phone off, hold Volume-Up and Volume-Down and plug in USB. Only boot_b and
@@ -34,8 +34,14 @@ fi
 # the image
 unpack_bootimg --boot_img "$BAK/boot_b.img" --out "$W/stock" > /dev/null
 gzip -dc "$W/stock/ramdisk" > "$W/rd.cpio"
-# the out-of-tree drivers at post-fs-data (load.sh)
-python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" overlay.d/kompakt510.rc "$HERE/kompakt510.rc" > /dev/null
+# the out-of-tree drivers at post-fs-data (load.sh); recovery's e-ink modules, which init loads or panics
+E=$OUT/drivers/misc/mudita/eink_loader; M=lib/modules
+printf '%s\n' meink_hal.ko kompakt_eink.ko meink_loader.ko > "$W/load"
+printf '%s\n' "/$M/meink_hal.ko:" "/$M/kompakt_eink.ko: /$M/meink_hal.ko" \
+    "/$M/meink_loader.ko: /$M/kompakt_eink.ko /$M/meink_hal.ko" > "$W/dep"
+python3 -I "$HERE/../../../tools/cpioedit.py" "$W/rd.cpio" "$W/rd.new" overlay.d/kompakt510.rc "$HERE/kompakt510.rc" \
+    $M/meink_hal.ko "$E/meink_hal.ko" $M/kompakt_eink.ko "$E/kompakt_eink.ko" $M/meink_loader.ko "$E/meink_loader.ko" \
+    $M/modules.load.recovery "$W/load" $M/modules.dep "$W/dep" > /dev/null
 gzip -9 -n -c "$W/rd.new" > "$W/ramdisk"
 mkbootimg --kernel "$OUT/arch/arm64/boot/Image.gz" --ramdisk "$W/ramdisk" \
     --dtb "$OUT/arch/arm64/boot/dts/mediatek/mt6761.dtb" \

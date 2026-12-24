@@ -149,6 +149,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0151 | Idle: 4.19's MT6761 residencies (5 ms) instead of the MT6765's (1.5 ms) in MediaTek's merged table, and a wake latency for the last two states, which had 0 and passed every latency limit |
 | 0152 | The front light no longer asks MediaTek's unused DRM driver for a connector on every change, which logged an error each time |
 | 0153 | The eMMC is `bootdevice` and the SD slot `externdevice`, as 4.19: vold takes SD cards only by that name, so none could mount |
+| 0154 | recovery: the e-ink driver reads `meink.ko`'s data from the ramdisk, as `/vendor` is not mounted there |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -217,7 +218,8 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 
 ## Open
 
-- Recovery: the boot ramdisk keeps the stock 4.19 e-ink modules, which do not load on 5.10, so recovery shows nothing.
+- Recovery on 5.10 has not been booted. Its init panics if a listed module fails to load, so `try-boot.sh` puts this
+  build's e-ink modules in the ramdisk.
 - Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
 - Standby: most deep sleeps end within milliseconds, woken by Wi-Fi (`CONN2AP`) or the modem (`CCIF0`).

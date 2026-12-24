@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:58:38 -0800
+Subject: [PATCH] misc: eink_loader: read meink.ko from the ramdisk in recovery
+
+---
+ drivers/misc/mudita/eink_loader/kompakt_eink.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 01ecfda2e..84e6cb13e 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -50,10 +50,12 @@ MODULE_LICENSE("GPL");
+ /* ------------------------------------------------------ the meink.ko file */
+ 
+ /*
+- * The data, read from the module file on the vendor partition. The file is our
+- * vendor's; every offset is checked before it is used.
++ * The data, read from the module file on the vendor partition, or in recovery
++ * from the ramdisk's copy. The file is our vendor's; every offset is checked
++ * before it is used.
+  */
+ #define MEINK_KO        "/vendor/lib/modules/meink.ko"
++#define MEINK_KO_RD     "/lib/modules/meink.ko"
+ 
+ static u8 *meink_lut;                   /* meink_lut_value, rewritten in place by the loader */
+ static u8 *meink_pic[4];                /* logo, lock screen, battery flat, power off */
+@@ -128,6 +130,8 @@ static const char *kd_file_load(void)
+     int ret;
+ 
+     ret = kernel_read_file_from_path(MEINK_KO, 0, &buf, 32 << 20, &size, READING_UNKNOWN);
++    if (ret == -ENOENT)
++        ret = kernel_read_file_from_path(MEINK_KO_RD, 0, &buf, 32 << 20, &size, READING_UNKNOWN);
+     if (ret < 0)
+         return "meink.ko could not be read";
+     why = "meink.ko has no waveform table";
