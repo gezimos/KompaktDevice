@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:02:19 -0800
+Subject: [PATCH] power_throttling: no threshold node without a threshold table
+
+---
+ .../mediatek/power_throttling/mtk_low_battery_throttling.c   | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c b/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c
+index 8bff207ed..1ff383a75 100644
+--- a/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c
++++ b/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c
+@@ -1040,8 +1040,9 @@ static int low_battery_throttling_probe(struct platform_device *pdev)
+ 		&dev_attr_low_battery_protect_stop);
+ 	ret |= device_create_file(&(pdev->dev),
+ 		&dev_attr_low_battery_protect_level);
+-	ret |= device_create_file(&(pdev->dev),
+-		&dev_attr_low_battery_modify_threshold);
++	if (priv->isThreeLevel)
++		ret |= device_create_file(&(pdev->dev),
++			&dev_attr_low_battery_modify_threshold);
+ 	ret |= device_create_file(&(pdev->dev),
+ 		&dev_attr_low_battery_aging_factor);
+ 	if (ret) {
