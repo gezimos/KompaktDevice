@@ -123,6 +123,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0124 | Touch virtual keys listed without snprintf copying the buffer into itself: the list was the first key repeated |
 | 0125 | MUSB VBUS supply is optional: the dummy was disabled unbalanced at init; extcon drives the OTG VBUS |
 | 0126 | MMC debug registers once when the eMMC and SD hosts probe in parallel |
+| 0127 | The resume call gives ATF the multi-DMA register (0xf8c), not its table index: 0063 passed the index, so after enough suspends i2c3 (NFC) and i2c4 (camera) stopped answering. 300 forced suspends clean, against 75 before |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
