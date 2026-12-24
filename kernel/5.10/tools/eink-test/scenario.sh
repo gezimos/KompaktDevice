@@ -124,6 +124,7 @@ settings put secure doze_always_on 0
 settings put secure lock_screen_show_notifications 0
 cmd statusbar send-disable-flag notification-icons notification-peek statusbar-expansion
 settings put global sysui_demo_allowed 1
+sleep 2                                 # SystemUI listens once it has seen the setting
 demo enter
 demo clock -e hhmm 1200
 demo battery -e level 100 -e plugged false

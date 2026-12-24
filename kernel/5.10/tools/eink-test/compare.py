@@ -5,8 +5,9 @@ Android decides when frames come, so the exact bytes of each step are not repeat
 What is, and is checked:
   tables   every waveform table the driver uploaded, by waveform, temperature band,
            frame count and dial settings, from its log: the same key, the same table
-  steps    each step's kinds of transfer and refresh modes; "shifted" when a step's work
-           landed in its neighbour in one run, which only moves the boundary
+  steps    each step's kinds of transfer and refresh modes, leaving out temperature reads
+           and table uploads, which follow the clock and the temperature (the tables are
+           judged above); "shifted" when a step's work landed in its neighbour in one run
   state    the e-ink settings read back after each step
 For information, not judged: steps whose transfers were byte-identical, steps whose screen
 (what Android handed the driver) differed, and how many distinct images both runs sent.
@@ -16,18 +17,28 @@ import sys
 from collections import defaultdict
 
 SKIP = {'restore'}                      # housekeeping: the panel may or may not have powered off by then
+NOISE = {'20', '21', '22', '40'}        # table uploads and temperature reads
 
 
 def tables(run):
-    t, dial = defaultdict(set), '?'
+    """A dial change re-uploads the current waveform before it logs the new dials, so an
+    upload directly followed by a dial line belongs to those dials."""
+    t, dial, last = defaultdict(set), '?', None
     for line in open(run + '/dmesg.log', errors='replace'):
         m = re.search(r'kompakt-wf: (gu16=\d+ du4=\d+ a2frames=\d+ gl16trim=\d+)', line)
         if m:
             dial = m.group(1)
+            if last:
+                t[last[0] + (dial,)].add(last[1])
+            last = None
             continue
         m = re.search(r'kompakt-eink: upload (\S+) band (\d+) N=(\d+) crc=([0-9a-f]+)', line)
         if m:
-            t[(m.group(1), int(m.group(2)), int(m.group(3)), dial)].add(m.group(4))
+            if last:
+                t[last[0] + (last[2],)].add(last[1])
+            last = ((m.group(1), int(m.group(2)), int(m.group(3))), m.group(4), dial)
+    if last:
+        t[last[0] + (last[2],)].add(last[1])
     return t
 
 
@@ -46,7 +57,7 @@ def spi(run):
         if cur is None:
             continue
         raw[cur].append(tuple(f[1:]))
-        if f[1] == 'w' and len(f) > 4:
+        if f[1] == 'w' and len(f) > 4 and f[4][:2] not in NOISE:
             sig[cur][0].add(f[4][:2])
             if f[4][:2] == '12':
                 sig[cur][1].add(f[4][2:4])
@@ -106,7 +117,7 @@ def main(a, b):
 
     (ca, xa), (cb, xb) = states(a), states(b)
     for step in oa:
-        if xa.get(step) != xb.get(step):
+        if step not in SKIP and xa.get(step) != xb.get(step):
             print('state after %s: %s / %s' % (step, ' | '.join(xa.get(step, [])), ' | '.join(xb.get(step, []))))
             bad += 1
     print('screens: %d of %d steps had the same screen in both runs'
