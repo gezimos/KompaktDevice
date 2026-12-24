@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:57:13 -0800
+Subject: [PATCH] misc: mudita: eink: notice the end of a pass within a
+ millisecond
+
+The wait for the panel's busy line slept msleep(3), which at 250 Hz is
+two ticks, about 8 ms, so every pass ended up to 8 ms before the next
+frame could go out, and the elapsed count, 3 ms a loop, made the 10 s
+timeout nearer 27 s. Sleep with usleep_range and count elapsed time on
+the clock.
+---
+ .../misc/mudita/eink_loader/eink_spi_hal.c    | 21 ++++++-------------
+ 1 file changed, 6 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+index 893a30d9d..8a7ff17b8 100644
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -1147,10 +1147,9 @@ static void eink_measure_done(void)
+ 
+ void eink_waitForReady(struct EinkHal* const hw)
+ {
+-    int firstWait = 1;
+-    int ready_status;
+     unsigned int timeout_ms = 10000; /* 10 second timeout */
+     unsigned int elapsed_ms = 0;
++    ktime_t start = ktime_get();
+ 
+     if (hw == NULL) {
+         pr_err("%s: NULL hardware handle\n", __func__);
+@@ -1168,20 +1167,12 @@ void eink_waitForReady(struct EinkHal* const hw)
+             refresh_pending = 0;
+         }
+     }
+-    while((ready_status = eink_isReady(hw)) == 0)
++    /* Kompakt: hrtimer sleeps, not msleep's 4 ms ticks, so the end of a pass is seen within 1 ms. */
++    while (eink_isReady(hw) == 0)
+     {
+-        if (firstWait)
+-        {
+-            udelay(500);
+-            firstWait = 0;
+-            elapsed_ms = 1; /* Account for initial delay */
+-        }
+-        else
+-        {
+-            msleep(3);
+-            elapsed_ms += 3;
+-        }
+-        
++        usleep_range(500, 1000);
++        elapsed_ms = ktime_ms_delta(ktime_get(), start);
++
+         /* Check for timeout to prevent infinite loop */
+         if (elapsed_ms >= timeout_ms)
+         {

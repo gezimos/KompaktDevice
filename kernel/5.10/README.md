@@ -137,6 +137,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0138 | Frames are handed to the panel driver on the high-priority workqueue: 1 ms of waiting instead of 3 |
 | 0139 | No frame delay after a wake: meink held the first frame after an unblank or AOD entry for 250 ms (and an early power-down for a second). Wake key to first image: 540–640 ms before, 277–384 ms after |
 | 0140 | No frame rate cap unless `fps_limit` asks for one: meink slept up to 16 ms after each frame with the screen lock held; the render thread draws the newest frame anyway |
+| 0141 | The end of a pass is noticed within a millisecond: the busy wait slept `msleep(3)`, two 4 ms ticks, and counted 3 ms a loop. The fixed cost of an A2 pass drops from about 24 ms to 16 ms |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
