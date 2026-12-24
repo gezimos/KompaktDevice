@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:02:39 -0800
+Subject: [PATCH] misc: mudita: eink: a fast table for A2, off by default
+
+kompakt_wf_fast puts it in the A2 slot, which all three Fast modes and
+the AOD draw with. Stock A2 drives every frame at full strength, so its
+length is all drive time; the fast table runs 55% of each band's count,
+at least 4 frames, 6 instead of 11 at room temperature. As in InkBoy,
+every level that changes goes to the frame's black or white, so greys
+from a greyscale refresh do not stay behind; a grey's drive is capped
+at what the stock tables give that transition, and the open driver now
+says what that is. Unchanged pixels stay undriven.
+---
+ .../misc/mudita/eink_loader/kompakt_eink.c    |  7 +++
+ .../misc/mudita/eink_loader/kompakt_eink.h    |  2 +
+ drivers/misc/mudita/eink_loader/loader.c      | 47 ++++++++++++++++++-
+ 3 files changed, 54 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 46fb24a3d..663436b54 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -2044,6 +2044,12 @@ static u8 *op_picture(int which)
+     return (unsigned int)which < 4 ? meink_pic[which] : NULL;
+ }
+ 
++static void op_bound(unsigned int s, unsigned int t, unsigned int *drive, unsigned int *net)
++{
++    *drive = kd_env_drive[s & 15][t & 15];
++    *net = kd_env_net[s & 15][t & 15];
++}
++
+ /* The tone curve, so the loader's dithers see the greys the mode asks for. */
+ static const u8 *op_tone(void)
+ {
+@@ -2102,6 +2108,7 @@ static const struct kompakt_eink_ops kd_ops_open = {
+     .lut_end = op_lut_end,
+     .lut = op_lut,
+     .picture = op_picture,
++    .bound = op_bound,
+     .tone = op_tone,
+     .sleep_written = op_sleep_written,
+     .sleep_repaint = op_sleep_repaint,
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.h b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+index 13244b935..b08b7d120 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.h
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+@@ -21,6 +21,8 @@ struct kompakt_eink_ops {
+      * draws with, read from meink.ko */
+     u8 *(*lut)(void);
+     u8 *(*picture)(int which);
++    /* the most drive frames and net drive any stock table gives transition s to t: what a table may use */
++    void (*bound)(unsigned int s, unsigned int t, unsigned int *drive, unsigned int *net);
+     /* the 8-bit grey transfer (gamma, contrast, brightness) frames go through, 256 entries */
+     const u8 *(*tone)(void);
+     /* the sleep screen: sleep_image was written; paint it again on the sleeping panel
+diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
+index 144f1faa9..15d40b5f9 100644
+--- a/drivers/misc/mudita/eink_loader/loader.c
++++ b/drivers/misc/mudita/eink_loader/loader.c
+@@ -1139,6 +1139,7 @@ static BIN_ATTR(sleep_image_stock, S_IRUGO, sleep_image_stock_read, NULL, SLEEPI
+ #define WF_STOCK_CRC      0x81560321      /* crc32_le(0) of Mudita's meink_lut_value */
+ 
+ #define WF_GU16           0x1             /* GL16 leaves unchanged pixels undriven */
++#define WF_FAST           0x2             /* the fast table in the A2 slot */
+ #define WF_A2SHORT        0x4             /* in wf_done: A2 runs at another frame count */
+ #define WF_A2N_SHIFT      8               /* A2 frame count, 0 = the band's own */
+ #define WF_A2N_MASK       0xfu
+@@ -1250,6 +1251,34 @@ static unsigned int wf_build(u8 *out, const u8 *stock, const u8 *cls,
+     if (group != WF_A2)
+         return 0;
+ 
++    /*
++     * Kompakt: the fast table. Stock A2 drives every frame at full strength, so its
++     * length is all drive time: this one runs 55% of the band's count, at least 4
++     * frames, and takes every level that changes to the frame's black or white, so
++     * greys left by a greyscale refresh do not stay behind. A grey's drive is capped
++     * at what the stock tables give that transition; unchanged pixels stay undriven.
++     */
++    if (flags & WF_FAST) {
++        unsigned int d, net;
++
++        nn = min(n, max(4u, (n * 55 + 50) / 100));
++        memset(out + 1, 0, (n + 1) * WF_FRAME);
++        out[0] = nn;
++        for (s = 0; s < 16; s++) {
++            if (s != 15) {
++                kops->bound(s, 15, &d, &net);
++                for (f = 0; f < min3(nn, d, net); f++)
++                    wf_put(out, f, s, 15, 2);
++            }
++            if (s != 0) {
++                kops->bound(s, 0, &d, &net);
++                for (f = 0; f < min3(nn, d, net); f++)
++                    wf_put(out, f, s, 0, 1);
++            }
++        }
++        return WF_FAST;
++    }
++
+     /*
+      * Kompakt: the count asked for, 2 to 11, but no fewer than the band's floor, which never
+      * lengthens a band past its own count; 0 leaves the band alone.
+@@ -1348,8 +1377,8 @@ static int wf_apply(unsigned int flags)
+     if (err)
+         pr_err("kompakt-wf: transforms not applied (err %d)\n", err);
+     else
+-        pr_info("kompakt-wf: gu16=%d a2frames=%u, %u record(s) rewritten, open driver re-uploads\n",
+-                !!(flags & WF_GU16), WF_A2N(flags), changed);
++        pr_info("kompakt-wf: gu16=%d fast=%d a2frames=%u, %u record(s) rewritten, open driver re-uploads\n",
++                !!(flags & WF_GU16), !!(flags & WF_FAST), WF_A2N(flags), changed);
+     return err;
+ }
+ 
+@@ -1477,7 +1506,20 @@ static ssize_t kompakt_wf_gu16_store(struct device *dev, struct device_attribute
+     return wf_store(buf, count, WF_GU16);
+ }
+ 
++/* Kompakt: 1 draws everything in A2 (the Fast modes, the AOD) with the fast table. */
++static ssize_t kompakt_wf_fast_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++    return wf_show(buf, WF_FAST);
++}
++
++static ssize_t kompakt_wf_fast_store(struct device *dev, struct device_attribute *attr,
++                                     const char *buf, size_t count)
++{
++    return wf_store(buf, count, WF_FAST);
++}
++
+ static DEVICE_ATTR(kompakt_wf_gu16, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_gu16_show, kompakt_wf_gu16_store);
++static DEVICE_ATTR(kompakt_wf_fast, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_fast_show, kompakt_wf_fast_store);
+ static DEVICE_ATTR(kompakt_wf_a2frames, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_a2frames_show, kompakt_wf_a2frames_store);
+ static DEVICE_ATTR(kompakt_wf_dither, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_dither_show, kompakt_wf_dither_store);
+ 
+@@ -1608,6 +1650,7 @@ static struct attribute *einkinfo_attrs[] = {
+     &dev_attr_temperature_offset.attr,
+     &dev_attr_refresh_time.attr,
+     &dev_attr_kompakt_wf_gu16.attr,
++    &dev_attr_kompakt_wf_fast.attr,
+     &dev_attr_kompakt_wf_a2frames.attr,
+     &dev_attr_kompakt_wf_dither.attr,
+     &dev_attr_kompakt_wf_dither_cut.attr,
