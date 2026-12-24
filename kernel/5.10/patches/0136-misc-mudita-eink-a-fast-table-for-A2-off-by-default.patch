@@ -9,32 +9,33 @@ length is all drive time; the fast table runs 55% of each band's count,
 at least 4 frames, 6 instead of 11 at room temperature. As in InkBoy,
 every level that changes goes to the frame's black or white, so greys
 from a greyscale refresh do not stay behind; a grey's drive is capped
-at what the stock tables give that transition, and the open driver now
-says what that is. Unchanged pixels stay undriven.
+at what the band's stock tables give that transition, and the open
+driver now says what that is; kompakt_wf_a2frames keeps to it too. Unchanged pixels stay undriven.
 ---
- .../misc/mudita/eink_loader/kompakt_eink.c    |  7 +++
+ .../misc/mudita/eink_loader/kompakt_eink.c    |  8 +++
  .../misc/mudita/eink_loader/kompakt_eink.h    |  2 +
- drivers/misc/mudita/eink_loader/loader.c      | 47 ++++++++++++++++++-
- 3 files changed, 54 insertions(+), 2 deletions(-)
+ drivers/misc/mudita/eink_loader/loader.c      | 52 +++++++++++++++++--
+ 3 files changed, 58 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 46fb24a3d..663436b54 100644
+index 55344248d..667174af1 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-@@ -2044,6 +2044,12 @@ static u8 *op_picture(int which)
+@@ -2046,6 +2046,13 @@ static u8 *op_picture(int which)
      return (unsigned int)which < 4 ? meink_pic[which] : NULL;
  }
  
-+static void op_bound(unsigned int s, unsigned int t, unsigned int *drive, unsigned int *net)
++static void op_bound(unsigned int band, unsigned int s, unsigned int t,
++                     unsigned int *drive, unsigned int *net)
 +{
-+    *drive = kd_env_drive[s & 15][t & 15];
-+    *net = kd_env_net[s & 15][t & 15];
++    *drive = kd_env_drive[band][s][t];
++    *net = kd_env_net[band][s][t];
 +}
 +
  /* The tone curve, so the loader's dithers see the greys the mode asks for. */
  static const u8 *op_tone(void)
  {
-@@ -2102,6 +2108,7 @@ static const struct kompakt_eink_ops kd_ops_open = {
+@@ -2104,6 +2111,7 @@ static const struct kompakt_eink_ops kd_ops_open = {
      .lut_end = op_lut_end,
      .lut = op_lut,
      .picture = op_picture,
@@ -43,20 +44,20 @@ index 46fb24a3d..663436b54 100644
      .sleep_written = op_sleep_written,
      .sleep_repaint = op_sleep_repaint,
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.h b/drivers/misc/mudita/eink_loader/kompakt_eink.h
-index 13244b935..b08b7d120 100644
+index 13244b935..7808d5572 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.h
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.h
 @@ -21,6 +21,8 @@ struct kompakt_eink_ops {
       * draws with, read from meink.ko */
      u8 *(*lut)(void);
      u8 *(*picture)(int which);
-+    /* the most drive frames and net drive any stock table gives transition s to t: what a table may use */
-+    void (*bound)(unsigned int s, unsigned int t, unsigned int *drive, unsigned int *net);
++    /* the most drive frames and net drive the band's stock tables give transition s to t: what a table may use */
++    void (*bound)(unsigned int band, unsigned int s, unsigned int t, unsigned int *drive, unsigned int *net);
      /* the 8-bit grey transfer (gamma, contrast, brightness) frames go through, 256 entries */
      const u8 *(*tone)(void);
      /* the sleep screen: sleep_image was written; paint it again on the sleeping panel
 diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
-index 144f1faa9..15d40b5f9 100644
+index 144f1faa9..7ae00917f 100644
 --- a/drivers/misc/mudita/eink_loader/loader.c
 +++ b/drivers/misc/mudita/eink_loader/loader.c
 @@ -1139,6 +1139,7 @@ static BIN_ATTR(sleep_image_stock, S_IRUGO, sleep_image_stock_read, NULL, SLEEPI
@@ -67,7 +68,16 @@ index 144f1faa9..15d40b5f9 100644
  #define WF_A2SHORT        0x4             /* in wf_done: A2 runs at another frame count */
  #define WF_A2N_SHIFT      8               /* A2 frame count, 0 = the band's own */
  #define WF_A2N_MASK       0xfu
-@@ -1250,6 +1251,34 @@ static unsigned int wf_build(u8 *out, const u8 *stock, const u8 *cls,
+@@ -1233,7 +1234,7 @@ static unsigned int wf_build(u8 *out, const u8 *stock, const u8 *cls,
+ {
+     const u8 *src = stock + idx * WF_REC;
+     unsigned int group = idx / WF_BANDS, band = idx % WF_BANDS;
+-    unsigned int n = src[0], nn, f, s, w;
++    unsigned int n = src[0], nn, f, s, w, d, net;
+ 
+     memcpy(out, src, WF_REC);
+     if (cls[idx] != group)
+@@ -1250,13 +1251,42 @@ static unsigned int wf_build(u8 *out, const u8 *stock, const u8 *cls,
      if (group != WF_A2)
          return 0;
  
@@ -76,22 +86,20 @@ index 144f1faa9..15d40b5f9 100644
 +     * length is all drive time: this one runs 55% of the band's count, at least 4
 +     * frames, and takes every level that changes to the frame's black or white, so
 +     * greys left by a greyscale refresh do not stay behind. A grey's drive is capped
-+     * at what the stock tables give that transition; unchanged pixels stay undriven.
++     * at what the band's stock tables give that transition; unchanged pixels stay undriven.
 +     */
 +    if (flags & WF_FAST) {
-+        unsigned int d, net;
-+
 +        nn = min(n, max(4u, (n * 55 + 50) / 100));
 +        memset(out + 1, 0, (n + 1) * WF_FRAME);
 +        out[0] = nn;
 +        for (s = 0; s < 16; s++) {
 +            if (s != 15) {
-+                kops->bound(s, 15, &d, &net);
++                kops->bound(band, s, 15, &d, &net);
 +                for (f = 0; f < min3(nn, d, net); f++)
 +                    wf_put(out, f, s, 15, 2);
 +            }
 +            if (s != 0) {
-+                kops->bound(s, 0, &d, &net);
++                kops->bound(band, s, 0, &d, &net);
 +                for (f = 0; f < min3(nn, d, net); f++)
 +                    wf_put(out, f, s, 0, 1);
 +            }
@@ -101,8 +109,19 @@ index 144f1faa9..15d40b5f9 100644
 +
      /*
       * Kompakt: the count asked for, 2 to 11, but no fewer than the band's floor, which never
-      * lengthens a band past its own count; 0 leaves the band alone.
-@@ -1348,8 +1377,8 @@ static int wf_apply(unsigned int flags)
+-     * lengthens a band past its own count; 0 leaves the band alone.
++     * lengthens a band past its own count, and no more than the band's stock tables drive;
++     * 0 leaves the band alone.
+      */
+     w = WF_A2N(flags);
+     if (w)
+         w = max(w, min(READ_ONCE(a2_min[band]), n));
++    kops->bound(band, 0, 15, &d, &net);
++    w = min3(w, d, net);
+     if (!w || w == n)
+         return 0;
+     nn = w;
+@@ -1348,8 +1378,8 @@ static int wf_apply(unsigned int flags)
      if (err)
          pr_err("kompakt-wf: transforms not applied (err %d)\n", err);
      else
@@ -113,7 +132,7 @@ index 144f1faa9..15d40b5f9 100644
      return err;
  }
  
-@@ -1477,7 +1506,20 @@ static ssize_t kompakt_wf_gu16_store(struct device *dev, struct device_attribute
+@@ -1477,7 +1507,20 @@ static ssize_t kompakt_wf_gu16_store(struct device *dev, struct device_attribute
      return wf_store(buf, count, WF_GU16);
  }
  
@@ -134,7 +153,7 @@ index 144f1faa9..15d40b5f9 100644
  static DEVICE_ATTR(kompakt_wf_a2frames, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_a2frames_show, kompakt_wf_a2frames_store);
  static DEVICE_ATTR(kompakt_wf_dither, S_IWUSR|S_IWGRP | S_IRUGO, kompakt_wf_dither_show, kompakt_wf_dither_store);
  
-@@ -1608,6 +1650,7 @@ static struct attribute *einkinfo_attrs[] = {
+@@ -1608,6 +1651,7 @@ static struct attribute *einkinfo_attrs[] = {
      &dev_attr_temperature_offset.attr,
      &dev_attr_refresh_time.attr,
      &dev_attr_kompakt_wf_gu16.attr,

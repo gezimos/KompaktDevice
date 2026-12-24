@@ -11,7 +11,7 @@ before the panel driver saw it.
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
-index ebcf4de3a..e33eff601 100644
+index a89a7a4cd..6eda5be23 100644
 --- a/drivers/gpu/drm/tiny/kompakt-drm.c
 +++ b/drivers/gpu/drm/tiny/kompakt-drm.c
 @@ -120,7 +120,7 @@ void kompakt_request_repaint(void)

@@ -13,11 +13,68 @@ newest-frame latch thread that was only started for meink. The sleep
 picture and the waveform transforms work on the open driver's copies,
 so plain copies replace the writes through module memory aliases.
 ---
+ drivers/gpu/drm/tiny/Kconfig                  |   2 +-
+ drivers/gpu/drm/tiny/kompakt-drm.c            |  10 +-
  .../misc/mudita/eink_loader/kompakt_eink.c    |   6 -
  .../misc/mudita/eink_loader/kompakt_eink.h    |   5 +-
  drivers/misc/mudita/eink_loader/loader.c      | 969 +-----------------
- 3 files changed, 57 insertions(+), 923 deletions(-)
+ 5 files changed, 63 insertions(+), 929 deletions(-)
 
+diff --git a/drivers/gpu/drm/tiny/Kconfig b/drivers/gpu/drm/tiny/Kconfig
+index bf195d4a4..d5c9b697e 100644
+--- a/drivers/gpu/drm/tiny/Kconfig
++++ b/drivers/gpu/drm/tiny/Kconfig
+@@ -98,7 +98,7 @@ config DRM_KOMPAKT_EINK
+ 	select DRM_KMS_HELPER
+ 	select DRM_KMS_CMA_HELPER
+ 	help
+-	  Framebuffer for the Kompakt's e-ink panel, drawn by meink.
++	  Framebuffer for the Kompakt's e-ink panel, drawn by kompakt_eink.
+ 
+ config TINYDRM_REPAPER
+ 	tristate "DRM support for Pervasive Displays RePaper panels (V231)"
+diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
+index 7e1a4d54b..277b34adc 100644
+--- a/drivers/gpu/drm/tiny/kompakt-drm.c
++++ b/drivers/gpu/drm/tiny/kompakt-drm.c
+@@ -3,8 +3,8 @@
+  * Mudita Kompakt e-ink: a DRM device in place of mtkfb's e-ink hooks.
+  *
+  * Android composes into this device's framebuffer; each changed frame is
+- * copied and handed to meink through the same hooks mtkfb exported on 4.19
+- * (register_eink_*), so meink_loader works unchanged. The DSI pipe is not used.
++ * copied and handed to the e-ink driver through the hooks mtkfb exported on
++ * 4.19 (register_eink_*). The DSI pipe is not used.
+  */
+ 
+ #include <linux/dma-mapping.h>
+@@ -158,7 +158,7 @@ static void kompakt_eink_flush(struct work_struct *work)
+ 	mutex_unlock(&screen_lock);
+ }
+ 
+-/* meink powers the panel from the fb blank notifications mtkfb sent on 4.19. */
++/* The e-ink driver powers the panel from the fb blank notifications mtkfb sent on 4.19. */
+ static void kompakt_eink_blank(struct kompakt_eink *ke, int mode)
+ {
+ 	struct fb_event ev = { .info = ke->fbi, .data = &mode };
+@@ -173,7 +173,7 @@ static void kompakt_eink_enable(struct drm_simple_display_pipe *pipe,
+ {
+ 	struct kompakt_eink *ke = container_of(pipe, struct kompakt_eink, pipe);
+ 
+-	/* Wake: take meink out of AOD with its power-off held off (mtkfb 0020). */
++	/* Wake: take the driver out of AOD with its power-off held off (mtkfb 0020). */
+ 	if (ke->in_aod && eink_aod_func) {
+ 		if (eink_aod_exit_begin_func)
+ 			eink_aod_exit_begin_func();
+@@ -328,7 +328,7 @@ static int kompakt_eink_probe(struct platform_device *pdev)
+ 	if (!ke->frame || !ke->last || !ke->inv)
+ 		return -ENOMEM;
+ 	INIT_WORK(&ke->flush, kompakt_eink_flush);
+-	/* meink's notifier may look at the fb_info; mtkfb's was node 0. Never registered. */
++	/* The blank event's fb_info; mtkfb's was node 0. Never registered. */
+ 	ke->fbi = devm_kzalloc(dev, sizeof(*ke->fbi), GFP_KERNEL);
+ 	if (!ke->fbi)
+ 		return -ENOMEM;
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 index ad70399b8..1b18e142a 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c

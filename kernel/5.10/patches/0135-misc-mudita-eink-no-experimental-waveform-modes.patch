@@ -425,10 +425,10 @@ index f3cd4bce9..893a30d9d 100644
      kfree(pend_frame);
      last_frame = NULL;
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 76ad74b3e..46fb24a3d 100644
+index 17661f5fe..55344248d 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-@@ -2008,11 +2008,6 @@ static const EinkCallbackTable_t kd_table = {
+@@ -2010,11 +2010,6 @@ static const EinkCallbackTable_t kd_table = {
  
  /* ---------------------------------------------------- what the loader uses */
  
@@ -440,7 +440,7 @@ index 76ad74b3e..46fb24a3d 100644
  static void op_want_next_clear(void)
  {
      kr.skip_clear = 0;
-@@ -2101,7 +2096,6 @@ static int op_stale(void)
+@@ -2103,7 +2098,6 @@ static int op_stale(void)
  
  static const struct kompakt_eink_ops kd_ops_open = {
      .frame = kd_frame,

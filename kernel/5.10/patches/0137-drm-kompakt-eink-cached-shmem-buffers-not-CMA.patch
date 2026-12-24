@@ -13,7 +13,7 @@ made the kernel's copy of each 1.5 MB frame an uncached read of about
  2 files changed, 12 insertions(+), 13 deletions(-)
 
 diff --git a/drivers/gpu/drm/tiny/Kconfig b/drivers/gpu/drm/tiny/Kconfig
-index bf195d4a4..cbfac4a21 100644
+index d5c9b697e..69bee7781 100644
 --- a/drivers/gpu/drm/tiny/Kconfig
 +++ b/drivers/gpu/drm/tiny/Kconfig
 @@ -96,7 +96,7 @@ config DRM_KOMPAKT_EINK
@@ -23,14 +23,14 @@ index bf195d4a4..cbfac4a21 100644
 -	select DRM_KMS_CMA_HELPER
 +	select DRM_GEM_SHMEM_HELPER
  	help
- 	  Framebuffer for the Kompakt's e-ink panel, drawn by meink.
+ 	  Framebuffer for the Kompakt's e-ink panel, drawn by kompakt_eink.
  
 diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
-index e5daf9fa1..ebcf4de3a 100644
+index 5a3ff1933..a89a7a4cd 100644
 --- a/drivers/gpu/drm/tiny/kompakt-drm.c
 +++ b/drivers/gpu/drm/tiny/kompakt-drm.c
 @@ -7,7 +7,6 @@
-  * (register_eink_*), so meink_loader works unchanged. The DSI pipe is not used.
+  * 4.19 (register_eink_*). The DSI pipe is not used.
   */
  
 -#include <linux/dma-mapping.h>
@@ -64,7 +64,7 @@ index e5daf9fa1..ebcf4de3a 100644
  
 -	cma = drm_fb_cma_get_gem_obj(state->fb, 0);
 +	vaddr = drm_gem_shmem_vmap(state->fb->obj[0]);
-+	if (!vaddr)
++	if (IS_ERR(vaddr))
 +		return;
  	mutex_lock(&screen_lock);
 -	memcpy(ke->frame, cma->vaddr + state->fb->offsets[0], FBSIZE);

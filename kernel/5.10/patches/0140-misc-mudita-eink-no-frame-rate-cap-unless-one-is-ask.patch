@@ -12,10 +12,10 @@ frames. fps_limit still sets one.
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index d643bf4cb..241c7bd32 100644
+index 98bd87136..01ecfda2e 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-@@ -1173,8 +1173,8 @@ static struct {
+@@ -1175,8 +1175,8 @@ static struct {
      int initialised;                    /* Meink +0x48 */
      int open;                           /* Meink +0x4c */
      int power_on;                       /* meink's g_powerOn */

@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:36:44 -0800
+Subject: [PATCH] misc: mediatek: eem: apply the preloader's calibration, as
+ 4.19
+
+The preloader leaves a voltage offset for this chip in EEMSPARE0. 4.19 read it
+in mtk_picachu.c, but nothing in common_v4 did, and a debug line under
+if (!eem_checkEfuse) made the return after it unconditional. Read it at
+subsys_initcall as 4.19 does, before the thermal driver resets the block.
+---
+ .../misc/mediatek/eem_v2/common_v4/mtk_eem.c  | 23 ++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c b/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c
+index 1e561c7fa..fd7f4d861 100644
+--- a/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c
++++ b/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c
+@@ -133,6 +133,8 @@ static unsigned int pi_eem_ctrl_id[] = {EEM_CTRL_2L};
+ 
+ #define PI_MDES_BDES_MASK      (0xFFFF)
+ #define PI_MTDES_MASK          (0xFF)
++#define PICACHU_EFUSE          (0xF20)	/* EEMSPARE0, left by the preloader */
++#define PICACHU_SIGNATURE      (0xA5)
+ 
+ struct pi_efuse_index {
+ 	unsigned int mdes_bdes_index : 8;
+@@ -177,7 +179,6 @@ static void update_picachu_efuse(int *val)
+ 	struct eem_det *det;
+ 
+ 	if (!eem_checkEfuse)
+-	eem_debug("[Add_EEM] eem_checkEfuse = %d\n", eem_checkEfuse);
+ 		return;
+ 
+ 	n = sizeof(pi_eem_ctrl_id) / sizeof(unsigned int);
+@@ -3151,6 +3152,26 @@ static int __init eem_init(void)
+ #endif
+ 
+ #ifdef EEM_NOT_READY
++#ifndef MODULE
++/* The thermal driver resets this block, so read it before that probes. */
++static int __init eem_picachu_init(void)
++{
++	void __iomem *base;
++	unsigned int val;
++
++	base = of_iomap(of_find_node_by_name(NULL, "eem_fsm"), 0);
++	if (!base)
++		return -ENODEV;
++
++	val = eem_read(base + PICACHU_EFUSE);
++	if (val >> 24 == PICACHU_SIGNATURE)
++		eem_set_pi_efuse(EEM_DET_2L, val & 0xFFFFFF);
++	iounmap(base);
++	return 0;
++}
++subsys_initcall(eem_picachu_init);
++#endif
++
+ 	eem_debug("[Add_EEM] EEM_NOT_READY=%d\n", EEM_NOT_READY);
+ 	return 0;
+ #endif

@@ -130,18 +130,22 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0131 | The open e-ink driver only: no meink mode, no fallback to it, no boot counter in `/metadata`; the waveform table, gamma curves, pictures and temperature correction come only from `/vendor/lib/modules/meink.ko`, read as a file |
 | 0132 | The e-ink loader drives only the open driver: the patches into meink's code, the reads of its objects and the latch thread started only for it are gone, and the waveform dials and sleep picture work on the open driver's copies. meink is no longer loaded |
 | 0133 | The e-ink hooks are registered with their own types: the frame hook returns int but was stored and called as returning void, which CFI does not let through |
-| 0134 | Only reviewed commands and tables reach the panel, as InkBoy does: one allow-list of the commands Mudita's driver sends, and a check before every table upload (drive codes 1 and 2, frame count, zero tail, and no transition driven harder or more one-sidedly than in any stock table) |
+| 0134 | Only reviewed commands and tables reach the panel, as InkBoy does: one allow-list of the commands Mudita's driver sends, and a check before every table upload (drive codes 1 and 2, frame count, zero tail, and no transition driven harder or more one-sidedly than in any stock table of the same temperature band) |
 | 0135 | No experimental waveform modes: GL16 trim, Fast with greys, direct DU2, fast grey, A2's grey release, the ghost cleanup and Auto go. The app never offered them, and the trim and the cleanup pushed pixels one way on every refresh |
-| 0136 | A fast table for A2, off by default (`kompakt_wf_fast`): 55% of each band's frames, at least 4, and every changed level driven to black or white within the stock bound, as InkBoy drives changed pixels to their target. 109 ms per pass instead of 189 at room temperature |
+| 0136 | A fast table for A2, off by default (`kompakt_wf_fast`): 55% of each band's frames, at least 4, and every changed level driven to black or white within the stock bound, as InkBoy drives changed pixels to their target. 109 ms per pass instead of 189 at room temperature, measured before the stock bound was taken per band |
 | 0137 | The e-ink DRM buffers are cached shmem, not write-combined CMA: nothing scans them out by DMA, and the kernel's copy of each frame drops from 16 ms to 2 ms |
 | 0138 | Frames are handed to the panel driver on the high-priority workqueue: 1 ms of waiting instead of 3 |
 | 0139 | No frame delay after a wake: meink held the first frame after an unblank or AOD entry for 250 ms (and an early power-down for a second). Wake key to first image: 540–640 ms before, 277–384 ms after |
 | 0140 | No frame rate cap unless `fps_limit` asks for one: meink slept up to 16 ms after each frame with the screen lock held; the render thread draws the newest frame anyway |
 | 0141 | The end of a pass is noticed within a millisecond: the busy wait slept `msleep(3)`, two 4 ms ticks, and counted 3 ms a loop. The fixed cost of an A2 pass drops from about 24 ms to 16 ms |
-| 0142 | The CPU, GPU and modem power throttling and the modem power meter are built in, as 4.19: modules nothing loaded |
+| 0142 | The GPU and modem power throttling and the modem power meter are built in, as 4.19: modules nothing loaded. 5.10's extra CPU cap (850 MHz) stays off: PPM's power budget limits the CPU, as 4.19 |
 | 0143 | `dvfsrc_req_ddr_opp -1` releases the DRAM request, as 4.19's helio-dvfsrc took it: the vendor's init holds DRAM at its top level during boot and lets go with -1, which this driver refused, so the hold stayed (Vcore 0.8 V, DRAM 1866 MHz while awake) once the interconnect was built in |
 | 0144 | The CPU-memory manager (cm_mgr) is built in, as 4.19 |
 | 0145 | The EMI and multimedia interconnect providers are built in: cm_mgr's and the camera's bandwidth requests now reach the DVFSRC. Idle with the screen on: Vcore 0.7 V, DRAM 1534 MHz |
+| 0146 | A throttling callback registered before its driver probes is kept, as 4.19: the camera flash asked first and never heard of a weak battery |
+| 0147, 0148 | EEM: the preloader's calibration is applied, as 4.19's Picachu; the interrupt is active low; a wrong boot voltage ends in the stock voltages, not an endless loop |
+| 0149 | The DVFSRC devfreq driver is built in: the vendor's power service raises the memory speed through it on an app launch |
+| 0150 | EEM is built in, as 4.19's PTPOD: CPU voltages from this chip's calibration, 0.925 V instead of 1.025 V at 2.0 GHz on the test phone |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -200,6 +204,14 @@ Checked after: vcore and DRAM follow requests both ways, the GPU runs 660 MHz at
 
 The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; the SPI controller is up from first stage.
 
+## Left out on purpose
+
+- MediaTek's 5.10 scheduler, and FPSGO with it: four equal cores gain little from its placement, and its frequency
+  tables come from a node this DT does not have. `uclamp` replaces SchedTune and `mq-deadline` CFQ, both gone from 5.10.
+- 4.19's `/proc/perfmgr`: the vendor's power service sets the CPU floor through cpufreq, memory through devfreq (0149)
+  and the foreground boost through `uclamp`, where `load.sh` points its config. 4.19's own touch boost needs
+  MediaTek's `libtouch_ll_wrap`, which KompaktOS does not have; the service's touch hint works.
+
 ## Open
 
 - Recovery: the boot ramdisk keeps the stock 4.19 e-ink modules, which do not load on 5.10, so recovery shows nothing.
@@ -209,23 +221,16 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 - Boot-time policy: `load.sh` loads the out-of-tree modules from `/data`, runs `fixup.sh`, binds the
   composer and sets SELinux permissive.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
-- Fingerprint needs `CONFIG_MICROTRUST_TEE_K_IOCTL` and a runtime switch not yet committed, and is
-  enabled by hand after each boot.
+- Fingerprint works; whether it still has to be enabled by hand after a boot is unchecked.
 - Known warnings at boot: `/proc/mtk_usb` is created by both the PHY and MUSB drivers; `MAINAF` registers twice
   (a static device and the DT node). Both are MediaTek's and were there before.
-- cm_mgr probes and has its bandwidth path, but DRAM stays at 1534 MHz with all four cores busy; 4.19's CPU-to-DRAM
-  coupling is not matched yet. Video recording is untested since the interconnect is built in.
-- Not yet built in: EEM/PTPOD (per-chip CPU voltages, `MTK_PTPOD_LEGACY`), which needs a measured bring-up, and
-  MediaTek's 5.10 performance services, which need its 5.10 scheduler extensions.
-- The vendor's Android 12 power HAL writes 4.19-only nodes (`/proc/perfmgr/boost_ctrl`, `tchbst`), so touch and
-  launch boosts do nothing.
+- EEM is tested under load at every step and across fast frequency changes, not yet through suspend.
+- Video recording is untested since the interconnect is built in.
 - The boot logo stays about 8 s after the boot animation starts: SurfaceFlinger's RenderEngine is busy until its first
   frame, most likely priming its shader cache.
 - `leds-mtk-pwm` asks MediaTek's unused DRM driver for a connector on every front-light change, which logs an error
   each time (`mtk_drm_get_conn_obj_id_from_idx, invalid drm dev`) and pushes the boot out of dmesg.
 - Idle: SODI is entered now that unused clocks go off at boot; SODI3 too, with the cable out; deep idle is not. MediaTek's 5.10 DT
   gives every idle state a 3,000,000,000 us entry latency (4.19: 600 to 800 us).
-- GPS loads without a fix yet; the always-on display is not ported.
-- `emimpu` fails its probe (no `dram_start`); 4.19 ran without an EMI MPU, so nothing depends on it.
 - Not carried: `nvrom_write`; about 300 flagged Mudita files are unread.
 - `init.project.rc` loads the 4.19 vendor modules by name; 5.10 rejects them.

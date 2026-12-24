@@ -10,12 +10,12 @@ OTP write, an untested register) can go out. Every waveform table
 passes one check before its upload: drive codes 1 and 2 only, no more
 frames than the longest stock record, a zero closing frame and tail,
 and for each of the 256 transitions no more drive frames and no larger
-net drive than any of the 70 stock records gives it. A table outside
-that is not sent, and the log names the transition.
+net drive than the stock records of the same temperature band give it.
+A table outside that is not sent, and the log names the transition.
 ---
  .../misc/mudita/eink_loader/eink_spi_hal.c    | 19 +++-
- .../misc/mudita/eink_loader/kompakt_eink.c    | 88 ++++++++++++++++++-
- 2 files changed, 104 insertions(+), 3 deletions(-)
+ .../misc/mudita/eink_loader/kompakt_eink.c    | 92 ++++++++++++++++++-
+ 2 files changed, 107 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
 index 697d5a355..f3cd4bce9 100644
@@ -51,10 +51,20 @@ index 697d5a355..f3cd4bce9 100644
      while (ret == -ESHUTDOWN && waited < 30000) {
          msleep(20);
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 958ce040f..76ad74b3e 100644
+index 958ce040f..17661f5fe 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-@@ -58,6 +58,7 @@ static u8 *meink_lut;                   /* meink_lut_value, rewritten in place b
+@@ -43,7 +43,8 @@ MODULE_LICENSE("GPL");
+ 
+ /* meink's waveform record layout (see the loader) */
+ #define WF_REC          0x4141
+-#define WF_BLOB         (70 * WF_REC)
++#define WF_BANDS        14
++#define WF_BLOB         (5 * WF_BANDS * WF_REC)
+ #define WF_STOCK_CRC    0x81560321
+ 
+ /* ------------------------------------------------------ the meink.ko file */
+@@ -58,6 +59,7 @@ static u8 *meink_lut;                   /* meink_lut_value, rewritten in place b
  static u8 *meink_pic[4];                /* logo, lock screen, battery flat, power off */
  static u8 kd_gamma[7][256];             /* gamma_lut_25 .. 220 */
  static int meink_tcorr;                 /* ed043wc5TemperatureCorrection */
@@ -62,7 +72,7 @@ index 958ce040f..76ad74b3e 100644
  
  static const char * const meink_pic_sym[4] = {
      "cImageMuditaLogo_map", "cImageMuditaLockScreen_map",
-@@ -162,6 +163,7 @@ static const char *kd_file_load(void)
+@@ -162,6 +164,7 @@ static const char *kd_file_load(void)
      if (!off)
          goto out;
      memcpy(&meink_tcorr, (u8 *)buf + off, sizeof(meink_tcorr));
@@ -70,7 +80,7 @@ index 958ce040f..76ad74b3e 100644
      pr_info("kompakt-eink: table, gamma curves and pictures from meink.ko, correction %d\n", meink_tcorr);
      why = NULL;
  out:
-@@ -312,6 +314,80 @@ static int kd_a2_temp(int raw, unsigned long now)
+@@ -312,6 +315,81 @@ static int kd_a2_temp(int raw, unsigned long now)
      return kd.a2_raw;
  }
  
@@ -78,13 +88,13 @@ index 958ce040f..76ad74b3e 100644
 + * A table is sent only within what Mudita's own tables do: drive codes 1 (black) and
 + * 2 (white) only, no more frames than the longest stock record, a zero closing frame
 + * and tail, and for every transition no more drive frames and no larger net drive
-+ * (white minus black) than the stock records give it at any temperature. Measured
++ * (white minus black) than the stock records of its temperature band give it. Measured
 + * from the file's tables before anything rewrites them.
 + */
 +#define WF_FRAME        64
 +#define WF_FRAMES_MAX   (0x4000 / WF_FRAME)
 +
-+static u8 kd_env_n, kd_env_drive[16][16], kd_env_net[16][16];
++static u8 kd_env_n[WF_BANDS], kd_env_drive[WF_BANDS][16][16], kd_env_net[WF_BANDS][16][16];
 +
 +static unsigned int kd_wf_code(const u8 *rec, unsigned int f, unsigned int s, unsigned int t)
 +{
@@ -95,12 +105,13 @@ index 958ce040f..76ad74b3e 100644
 +
 +static void kd_env_build(void)
 +{
-+    unsigned int i, f, s, t, c, drive, white;
++    unsigned int i, b, f, s, t, c, drive, white;
 +
 +    for (i = 0; i < WF_BLOB / WF_REC; i++) {
 +        const u8 *rec = meink_lut + i * WF_REC;
 +
-+        kd_env_n = max(kd_env_n, rec[0]);
++        b = i % WF_BANDS;
++        kd_env_n[b] = max(kd_env_n[b], rec[0]);
 +        for (s = 0; s < 16; s++)
 +            for (t = 0; t < 16; t++) {
 +                for (f = drive = white = 0; f < rec[0]; f++) {
@@ -108,19 +119,19 @@ index 958ce040f..76ad74b3e 100644
 +                    drive += c != 0;
 +                    white += c == 2;
 +                }
-+                kd_env_drive[s][t] = max_t(unsigned int, kd_env_drive[s][t], drive);
-+                kd_env_net[s][t] = max_t(unsigned int, kd_env_net[s][t],
-+                                         abs((int)(2 * white) - (int)drive));
++                kd_env_drive[b][s][t] = max_t(unsigned int, kd_env_drive[b][s][t], drive);
++                kd_env_net[b][s][t] = max_t(unsigned int, kd_env_net[b][s][t],
++                                            abs((int)(2 * white) - (int)drive));
 +            }
 +    }
 +}
 +
-+/* NULL, or why rec may not go to the panel; *st the transition, *got and *max its drive. */
-+static const char *kd_wf_check(const u8 *rec, unsigned int *st, unsigned int *got, unsigned int *max)
++/* NULL, or why rec may not go to the panel at band b; *st the transition, *got and *max its drive. */
++static const char *kd_wf_check(const u8 *rec, unsigned int b, unsigned int *st, unsigned int *got, unsigned int *max)
 +{
 +    unsigned int n = rec[0], f, s, t, c, drive, white;
 +
-+    if (n == 0 || n > kd_env_n || n >= WF_FRAMES_MAX)
++    if (n == 0 || n > kd_env_n[b] || n >= WF_FRAMES_MAX)
 +        return "frame count";
 +    if (memchr_inv(rec + 1 + n * WF_FRAME, 0, (WF_FRAMES_MAX - n) * WF_FRAME))
 +        return "closing frame or tail not zero";
@@ -134,14 +145,14 @@ index 958ce040f..76ad74b3e 100644
 +                white += c == 2;
 +            }
 +            *st = s << 4 | t;
-+            if (drive > kd_env_drive[s][t]) {
++            if (drive > kd_env_drive[b][s][t]) {
 +                *got = drive;
-+                *max = kd_env_drive[s][t];
++                *max = kd_env_drive[b][s][t];
 +                return "more drive frames than the stock tables";
 +            }
-+            if (abs((int)(2 * white) - (int)drive) > kd_env_net[s][t]) {
++            if (abs((int)(2 * white) - (int)drive) > kd_env_net[b][s][t]) {
 +                *got = abs((int)(2 * white) - (int)drive);
-+                *max = kd_env_net[s][t];
++                *max = kd_env_net[b][s][t];
 +                return "more net drive than the stock tables";
 +            }
 +        }
@@ -151,7 +162,7 @@ index 958ce040f..76ad74b3e 100644
  /*
   * Upload the waveform for type at the sensor reading raw; api mutex held. A2's
   * band comes from the panel's real temperature, the reading kd_a2_temp settled
-@@ -319,15 +395,15 @@ static int kd_a2_temp(int raw, unsigned long now)
+@@ -319,15 +397,15 @@ static int kd_a2_temp(int raw, unsigned long now)
   */
  static int kd_load_waveform(int type, int raw, bool a2_counted)
  {
@@ -169,11 +180,11 @@ index 958ce040f..76ad74b3e 100644
  
      if (eff == 2) {
          corr = kd.temp_real;
-@@ -347,6 +423,14 @@ static int kd_load_waveform(int type, int raw, bool a2_counted)
+@@ -347,6 +425,14 @@ static int kd_load_waveform(int type, int raw, bool a2_counted)
  
      mutex_lock(&kd_lut_mutex);
      rec = meink_lut + off;
-+    why = kd_wf_check(rec, &st, &got, &max);
++    why = kd_wf_check(rec, band, &st, &got, &max);
 +    if (why) {
 +        mutex_unlock(&kd_lut_mutex);
 +        pr_err_ratelimited("kompakt-eink: %s band %u table refused: %s, %u to %u: %u over %u\n",
