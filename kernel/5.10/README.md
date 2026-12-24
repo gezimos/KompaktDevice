@@ -146,7 +146,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0147, 0148 | EEM: the preloader's calibration is applied, as 4.19's Picachu; the interrupt is active low; a wrong boot voltage ends in the stock voltages, not an endless loop |
 | 0149 | The DVFSRC devfreq driver is built in: the vendor's power service raises the memory speed through it on an app launch |
 | 0150 | EEM is built in, as 4.19's PTPOD: CPU voltages from this chip's calibration, 0.925 V instead of 1.025 V at 2.0 GHz on the test phone |
-| 0151 | Idle: 4.19's MT6761 residencies (5 ms) instead of the MT6765's (1.5 ms) in MediaTek's merged table, and a wake latency for the last two states, which had 0 and passed every latency limit |
+| 0151 | Idle: every psci state gets MCDI's own latency and residency (5 ms, as 4.19) instead of the device tree's 1.2 to 2 ms; the last two had a latency of 0 and passed every latency limit |
 | 0152 | The front light no longer asks MediaTek's unused DRM driver for a connector on every change, which logged an error each time |
 | 0153 | The eMMC is `bootdevice` and the SD slot `externdevice`, as 4.19: vold takes SD cards only by that name, so none could mount |
 | 0154 | recovery: the e-ink driver reads `meink.ko`'s data from the ramdisk, as `/vendor` is not mounted there |
