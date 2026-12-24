@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:52:19 -0800
+Subject: [PATCH] mmc: mtk-mmc: name the eMMC bootdevice and the SD slot
+ externdevice, as 4.19
+
+vold only takes SD cards below /devices/platform/externdevice, and ueventd sets the
+partition nodes' owners below bootdevice. Renamed before the clocks are taken: they
+keep a pointer to the device's name.
+---
+ drivers/mmc/host/mtk-mmc.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/mmc/host/mtk-mmc.c b/drivers/mmc/host/mtk-mmc.c
+index 330a9dd2d..c114af329 100644
+--- a/drivers/mmc/host/mtk-mmc.c
++++ b/drivers/mmc/host/mtk-mmc.c
+@@ -3338,6 +3338,15 @@ static int msdc_drv_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto host_free;
+ 
++	/* the vendor's fstab and ueventd look for these names */
++	if (mmc->index <= MSDC_SD) {
++		ret = device_rename(&pdev->dev, mmc->index == MSDC_EMMC ?
++				    "bootdevice" : "externdevice");
++		if (ret)
++			goto host_free;
++		pdev->name = dev_name(&pdev->dev);	/* the old one is freed */
++	}
++
+ 	host->base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(host->base)) {
+ 		ret = PTR_ERR(host->base);

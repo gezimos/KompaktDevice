@@ -148,6 +148,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0150 | EEM is built in, as 4.19's PTPOD: CPU voltages from this chip's calibration, 0.925 V instead of 1.025 V at 2.0 GHz on the test phone |
 | 0151 | Idle: 4.19's MT6761 residencies (5 ms) instead of the MT6765's (1.5 ms) in MediaTek's merged table, and a wake latency for the last two states, which had 0 and passed every latency limit |
 | 0152 | The front light no longer asks MediaTek's unused DRM driver for a connector on every change, which logged an error each time |
+| 0153 | The eMMC is `bootdevice` and the SD slot `externdevice`, as 4.19: vold takes SD cards only by that name, so none could mount |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -224,6 +225,8 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   composer and sets SELinux permissive.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint works; whether it still has to be enabled by hand after a boot is unchecked.
+- System always-on display: 4.19 paints in DOZE and sleeps the panel in DOZE_SUSPEND. The composer treats both alike,
+  and its write to the driver's `doze` node (root only) fails. The sleep picture does not use this path.
 - Known warnings at boot: `/proc/mtk_usb` is created by both the PHY and MUSB drivers; `MAINAF` registers twice
   (a static device and the DT node). Both are MediaTek's and were there before.
 - EEM is tested under load at every step and across fast frequency changes, not yet through suspend.
