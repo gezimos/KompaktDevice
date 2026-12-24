@@ -40,5 +40,9 @@ log "composer bound"
 f=$D/powercontable.xml    # the power service's launch boost goes to the standard uclamp node, not 4.19's /proc/perfmgr
 sed 's|/proc/perfmgr/boost_ctrl/eas_ctrl/perf_ta_uclamp_min|/dev/cpuctl/top-app/cpu.uclamp.min|' /vendor/etc/powercontable.xml > $f
 chcon u:object_r:vendor_configs_file:s0 $f && mount --bind $f /vendor/etc/powercontable.xml
-setenforce 0    # the composer and the 5.10 nodes have no policy yet
+label() { find "$2/" -maxdepth 1 -type f -exec chcon u:object_r:$1:s0 {} +; }    # 5.10's paths, with the labels the policy has for 4.19's
+label sysfs_batteryinfo /sys/class/power_supply/mt6370-charger
+label sysfs_vibrator /sys/devices/platform/regulator_vibrator/timed_output/vibrator
+for c in red green blue; do label sysfs_leds /sys/class/leds/$c; done
+setenforce 0    # until a whole boot has been checked for denials
 log "done"
