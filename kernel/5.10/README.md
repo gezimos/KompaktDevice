@@ -219,9 +219,11 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   MediaTek's 5.10 performance services, which need its 5.10 scheduler extensions.
 - The vendor's Android 12 power HAL writes 4.19-only nodes (`/proc/perfmgr/boost_ctrl`, `tchbst`), so touch and
   launch boosts do nothing.
-- A white screen shows between the boot logo and the boot animation, which 4.19 did not do. Likely the open e-ink
-  driver's register setup, which writes a white frame when it starts at post-fs-data; not verified.
-- Idle: SODI is entered now that unused clocks go off at boot; SODI3 and deep idle are not. MediaTek's 5.10 DT
+- The boot logo stays about 8 s after the boot animation starts: SurfaceFlinger's RenderEngine is busy until its first
+  frame, most likely priming its shader cache.
+- `leds-mtk-pwm` asks MediaTek's unused DRM driver for a connector on every front-light change, which logs an error
+  each time (`mtk_drm_get_conn_obj_id_from_idx, invalid drm dev`) and pushes the boot out of dmesg.
+- Idle: SODI is entered now that unused clocks go off at boot; SODI3 too, with the cable out; deep idle is not. MediaTek's 5.10 DT
   gives every idle state a 3,000,000,000 us entry latency (4.19: 600 to 800 us).
 - GPS loads without a fix yet; the always-on display is not ported.
 - `emimpu` fails its probe (no `dram_start`); 4.19 ran without an EMI MPU, so nothing depends on it.

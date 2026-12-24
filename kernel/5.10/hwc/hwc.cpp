@@ -405,7 +405,8 @@ FN(set_power_mode, hwc2_display_t d, int32_t mode)
 	switch (mode) {
 	case HWC2_POWER_MODE_ON:
 		write_str(DOZE, "0");
-		drm_light(true);
+		if (st.frames)      // at boot the logo stays until there is a frame
+			drm_light(true);
 		break;
 	case HWC2_POWER_MODE_OFF:
 		write_str(DOZE, "0");
@@ -460,7 +461,7 @@ FN(present, hwc2_display_t d, int32_t *fence)
 	st.target_fence = -1;
 	pthread_mutex_lock(&st.lock);
 	if (st.power == HWC2_POWER_MODE_ON && st.target && blit(st.target)) {
-		drm_dirty();
+		drm.lit ? drm_dirty() : drm_light(true);
 		if (++st.frames % 20 == 1)
 			LOGI("presented %u frames", st.frames);
 	}
