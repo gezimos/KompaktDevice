@@ -151,6 +151,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0153 | The eMMC is `bootdevice` and the SD slot `externdevice`, as 4.19: vold takes SD cards only by that name, so none could mount |
 | 0154 | recovery: the e-ink driver reads `meink.ko`'s data from the ramdisk, as `/vendor` is not mounted there |
 | 0155 | reading `low_battery_modify_threshold` crashed the kernel: it shows a table this phone's DT does not have; no node then, as 4.19 |
+| 0156 | Suspend reports which interrupt woke the phone again, as 4.19 did, so batterystats can attribute wake-ups; MediaTek's 5.10 port had commented it out for want of its GIC helper |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's

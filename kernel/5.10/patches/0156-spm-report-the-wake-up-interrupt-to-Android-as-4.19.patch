@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:45:26 -0800
+Subject: [PATCH] spm: report the wake-up interrupt to Android, as 4.19
+
+MediaTek commented out log_irq_wakeup_reason() here because the pending check
+used mt_irq_get_pending_hw() from its GIC extension, which 5.10 does not build.
+Without it every resume reads "Resume cause unknown" and batterystats cannot
+attribute a wake-up. Ask the irqchip for the pending state instead.
+---
+ .../mediatek/spm/common_v0/mtk_spm_suspend.c  | 29 +++++--------------
+ 1 file changed, 8 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/misc/mediatek/spm/common_v0/mtk_spm_suspend.c b/drivers/misc/mediatek/spm/common_v0/mtk_spm_suspend.c
+index 170cfca97..919e6903d 100644
+--- a/drivers/misc/mediatek/spm/common_v0/mtk_spm_suspend.c
++++ b/drivers/misc/mediatek/spm/common_v0/mtk_spm_suspend.c
+@@ -42,9 +42,7 @@
+ #include <mtk_hps_internal.h>
+ #endif
+ 
+-#if IS_ENABLED(CONFIG_MTK_GIC_V3_EXT)
+-#include <linux/irqchip/mtk-gic-extend.h>
+-#endif /* CONFIG_MTK_GIC_V3_EXT */
++#include <linux/interrupt.h>
+ 
+ static int spm_dormant_sta;
+ int spm_ap_mdsrc_req_cnt;
+@@ -95,7 +93,6 @@ static u32 suspend_pcm_flags1 = {
+ 	0
+ };
+ 
+-#if IS_ENABLED(CONFIG_MTK_GIC_V3_EXT)
+ struct spm_wakesrc_irq_list spm_wakesrc_irqs[] = {
+ 	/* mtk-kpd */
+ 	{ WAKE_SRC_R12_KP_IRQ_B, "mediatek,kp", 0, 0},
+@@ -151,7 +148,6 @@ static void get_spm_wakesrc_irq(void)
+ 		}
+ 	}
+ }
+-#endif
+ 
+ #if IS_ENABLED(CONFIG_PM)
+ static int spm_suspend_pm_event(struct notifier_block *notifier,
+@@ -268,11 +264,8 @@ int sleep_vcore_status;
+ static unsigned int spm_output_wake_reason(struct wake_status *wakesta)
+ {
+ 	unsigned int wr;
+-#if IS_ENABLED(CONFIG_MTK_GIC_V3_EXT)
+-	unsigned int irq_no;
+-	unsigned int hwirq_no = 0;
++	bool pending;
+ 	int i;
+-#endif
+ 	if (spm_sleep_count >= 0xfffffff0)
+ 		spm_sleep_count = 0;
+ 	else
+@@ -336,22 +329,18 @@ static unsigned int spm_output_wake_reason(struct wake_status *wakesta)
+ 		NULL, 0);
+ #endif
+ #endif
+-	//log_irq_wakeup_reason(mtk_spm_get_irq_0());
++	log_irq_wakeup_reason(mtk_spm_get_irq_0());
+ 
+-#if IS_ENABLED(CONFIG_MTK_GIC_V3_EXT)
+ 	for (i = 0; i < IRQ_NUMBER; i++) {
+ 		if (spm_wakesrc_irqs[i].name == NULL ||
+ 			!spm_wakesrc_irqs[i].irq_no)
+ 			continue;
+-		if (spm_wakesrc_irqs[i].wakesrc & wakesta->r12) {
+-			irq_no = spm_wakesrc_irqs[i].irq_no;
+-			hwirq_no = virq_to_hwirq(irq_no);
+-			if (hwirq_no != 0 && mt_irq_get_pending_hw(hwirq_no))
+-				//log_irq_wakeup_reason(irq_no);
+-
+-		}
++		if ((spm_wakesrc_irqs[i].wakesrc & wakesta->r12) &&
++		    !irq_get_irqchip_state(spm_wakesrc_irqs[i].irq_no,
++					   IRQCHIP_STATE_PENDING, &pending) &&
++		    pending)
++			log_irq_wakeup_reason(spm_wakesrc_irqs[i].irq_no);
+ 	}
+-#endif
+ 	return wr;
+ }
+ 
+@@ -574,9 +563,7 @@ int  spm_logger_init(void)
+ {
+ 	int ret;
+ 
+-#if IS_ENABLED(CONFIG_MTK_GIC_V3_EXT)
+ 	get_spm_wakesrc_irq();
+-#endif
+ 
+ #if IS_ENABLED(CONFIG_PM)
+ 	ret = register_pm_notifier(&spm_suspend_pm_notifier_func);
