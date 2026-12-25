@@ -44,5 +44,4 @@ label() { find "$2/" -maxdepth 1 -type f -exec chcon u:object_r:$1:s0 {} +; }   
 label sysfs_batteryinfo /sys/class/power_supply/mt6370-charger
 label sysfs_vibrator /sys/devices/platform/regulator_vibrator/timed_output/vibrator
 for c in red green blue; do label sysfs_leds /sys/class/leds/$c; done
-setenforce 0    # until a whole boot has been checked for denials
 log "done"

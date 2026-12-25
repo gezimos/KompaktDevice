@@ -35,7 +35,7 @@ Under 5.10 the first read after a write can differ; a second read and `sha256sum
 `load <modules>`, `reload`, `crash` (the last pstore fault), `swap test|stock` (verified), and `up`, which brings
 a fresh 5.10 boot to a working screen (`fixup.sh`, GPU, front light, e-ink, composer). Modules are loaded by hand
 for now; the vendor's `init.project.rc` loads 4.19 ones. `hwc/build.sh <ndk>` then `hwc/deploy.sh` put the
-composer over the vendor's by bind mount and open SELinux (`setenforce 0`) until it has policy.
+composer over the vendor's by bind mount.
 
 The config is `gki_defconfig`, MediaTek's `k61v1_64_bsp_k510_defconfig`, then `kompakt.config`
 (no LTO, CFI or shadow call stack: they were off for the prebuilt `meink.ko`, which is no longer loaded).
@@ -226,7 +226,7 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
 - Standby: most deep sleeps end within milliseconds, woken by Wi-Fi (`CONN2AP`) or the modem (`CCIF0`).
 - Boot-time policy: `load.sh` loads the out-of-tree modules from `/data`, runs `fixup.sh`, binds the
-  composer and sets SELinux permissive.
+  composer; SELinux stays enforcing.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint works; whether it still has to be enabled by hand after a boot is unchecked.
 - DOZE paints and DOZE_SUSPEND sleeps the panel, as on 4.19; untested, KompaktOS 1.4 shows its always-on display as
