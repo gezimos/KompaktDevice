@@ -217,6 +217,8 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 - 4.19's `/proc/perfmgr`: the vendor's power service sets the CPU floor through cpufreq, memory through devfreq (0149)
   and the foreground boost through `uclamp`, where `load.sh` points its config. 4.19's own touch boost needs
   MediaTek's `libtouch_ll_wrap`, which KompaktOS does not have; the service's touch hint works.
+- The GPU cap at 15 % battery (390 MHz on 4.19): 4.19's own code marks it `todo: disable it` and MediaTek's 5.10 DT
+  sets no limit. The low-voltage and over-current caps (485 MHz) are kept.
 
 ## Open
 
@@ -224,11 +226,22 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   build's e-ink modules in the ramdisk.
 - Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
-- Standby: most deep sleeps end within milliseconds, woken by Wi-Fi (`CONN2AP`) or the modem (`CCIF0`).
+- Standby: the kernel sleeps 20 to 50 s at a time with the radios off. With them on it wakes every few seconds, mostly
+  for Wi-Fi packets and the modem (0156 names the interrupt). With Wi-Fi calling on, the modem reports signal every
+  5 s: QNS asks for reports while idle and the vendor RIL answers with `AT+ECSQ=1`, the same on 4.19.
 - Boot-time policy: `load.sh` loads the out-of-tree modules from `/data`, runs `fixup.sh`, binds the
   composer; SELinux stays enforcing.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
-- Fingerprint works; whether it still has to be enabled by hand after a boot is unchecked.
+- Fingerprint works after a boot with no manual step. A match takes 0.2 to 0.8 s (the sensor retries weak images);
+  a press of the key it sits in discards a match made just before it, which is Android's rule for such sensors.
+- SELinux denials left, all in KompaktOS's policy: `system_suspend` cannot read `/sys/class/wakeup` (new in 5.4,
+  so unlabelled); the codec's `emi_ctrl/concurrency_scenario` and some `vendor_default_prop` reads are denied on
+  4.19 too.
+- 2 of 5 boots log an EMI MPU read violation by the connectivity chip at `0x80000000`: its default window, read
+  between `wmt_drv` protecting its memory and remapping the window to it. Blocked, and the order is 4.19's.
+- Phone settings, not in this tree: FUSE passthrough (`persist.sys.fuse.passthrough.enable`, reads through
+  `/sdcard` 176 to 240 MB/s) and ART's userfaultfd GC (`runtime_native_boot/enable_uffd_gc_2`; 4.19 has no
+  userfaultfd and falls back). KompaktOS would set them in its build.
 - DOZE paints and DOZE_SUSPEND sleeps the panel, as on 4.19; untested, KompaktOS 1.4 shows its always-on display as
   the sleep picture with the display off and asks for neither.
 - Known warnings at boot: `/proc/mtk_usb` is created by both the PHY and MUSB drivers; `MAINAF` registers twice
