@@ -154,6 +154,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0156 | Suspend reports which interrupt woke the phone again, as 4.19 did, so batterystats can attribute wake-ups; MediaTek's 5.10 port had commented it out for want of its GIC helper |
 | 0157 | E-ink: the next frame is dithered and packed while the pass before it ends, from the HAL's measured pass length, so only its upload follows; scrolling in Fast 163.7 → 154.2 ms a pass (`prep_early`, from KompaktDevice #6) |
 | 0158 | E-ink: the render thread runs at the lowest real-time priority; with every core busy the longest wait between passes fell from up to 11 s to 0.25 s |
+| 0159, 0160 | E-ink temperature: read at the controller's read speed (4 MHz, UC8179 needs a 230 ns cycle), not 13.65 MHz, where the byte came back halved and now and then with a bit flipped; then halved again on purpose, since Mudita's correction (+11) and the app's Text speeds are set on that scale, so every waveform keeps its 4.19 band; below zero reads as negative |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -221,6 +222,7 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   MediaTek's `libtouch_ll_wrap`, which KompaktOS does not have; the service's touch hint works.
 - The GPU cap at 15 % battery (390 MHz on 4.19): 4.19's own code marks it `todo: disable it` and MediaTek's 5.10 DT
   sets no limit. The low-voltage and over-current caps (485 MHz) are kept.
+- An SPI clock above 13.65 MHz: image data at 18.2 MHz put the panel's controller out of step until a restart, as on 4.19.
 
 ## Open
 

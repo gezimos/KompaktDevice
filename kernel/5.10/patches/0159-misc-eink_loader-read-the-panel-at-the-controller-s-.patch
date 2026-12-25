@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 14:52:43 -0800
+Subject: [PATCH] misc: eink_loader: read the panel at the controller's read
+ speed
+
+The panel's controller (UltraChip UC8179 command set) needs a serial clock
+cycle of at least 230 ns for reads, about 4.3 MHz, against 100 ns for
+writes (UC8179c datasheet, serial interface characteristics). eink_read()
+used the device's write speed, 13.65 MHz on this SPI clock, for reads too.
+The temperature read decides the waveform band, so a misread selects the
+wrong table.
+
+Read at 4 MHz. A read is two bytes, so the time is unchanged in practice.
+---
+ drivers/misc/mudita/eink_loader/eink_spi_hal.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+index 2039a4a13..1dfaa8009 100644
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -29,6 +29,7 @@ MODULE_DESCRIPTION("Meink hardware abstraction layer");
+ 
+ /* SPI Configuration Constants */
+ #define EINK_SPI_MAX_SPEED_HZ  18000000  /* 18 MHz */
++#define EINK_SPI_READ_HZ       4000000   /* Kompakt: UC8179 reads need a 230 ns SCL cycle */
+ 
+ static int dbglogLevel = 0;
+ static const EinkCallbackTable_t* g_callbackTable = 0;
+@@ -1096,6 +1097,7 @@ EXPORT_SYMBOL(eink_write);
+ 
+ int eink_read(struct EinkHal* hw, void* buf, unsigned int size)
+ {    
++    struct spi_transfer t = { .rx_buf = buf, .len = size, .speed_hz = EINK_SPI_READ_HZ };
+     int retVal = -1;
+     struct spi_device* spi;
+ 
+@@ -1118,7 +1120,7 @@ int eink_read(struct EinkHal* hw, void* buf, unsigned int size)
+     }
+ 
+     eink_waitForReady(hw);
+-    retVal = spi_read(spi, buf, size);
++    retVal = spi_sync_transfer(spi, &t, 1);
+     if (retVal >= 0)
+         eink_trace("r", buf, size);
+     return retVal;
