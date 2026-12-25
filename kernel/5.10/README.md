@@ -152,6 +152,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0154 | recovery: the e-ink driver reads `meink.ko`'s data from the ramdisk, as `/vendor` is not mounted there |
 | 0155 | reading `low_battery_modify_threshold` crashed the kernel: it shows a table this phone's DT does not have; no node then, as 4.19 |
 | 0156 | Suspend reports which interrupt woke the phone again, as 4.19 did, so batterystats can attribute wake-ups; MediaTek's 5.10 port had commented it out for want of its GIC helper |
+| 0157 | E-ink: the next frame is dithered and packed while the pass before it ends, from the HAL's measured pass length, so only its upload follows; scrolling in Fast 163.7 → 154.2 ms a pass (`prep_early`, from KompaktDevice #6) |
+| 0158 | E-ink: the render thread runs at the lowest real-time priority; with every core busy the longest wait between passes fell from up to 11 s to 0.25 s |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's

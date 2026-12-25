@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 10:37:47 -0800
+Subject: [PATCH] misc: eink_loader: prepare the next frame before the pass
+ ends
+
+kr_consume() waits for the panel to finish the pass in progress and only
+then dithers and packs the newest frame, so the panel idles for the length
+of that work after every pass.
+
+Take the newest frame when the pass in progress has KD_PREP_LEAD_US
+(20 ms) left and prepare it then, so that only the upload follows the pass.
+The time left is derived from the previous pass in the same refresh mode,
+which the HAL already measures. eink_waitForPassLeft() returns as soon as
+the panel is ready, and waits for ready when no pass in that mode has been
+measured yet. A frame that arrives in the last 20 ms goes out with the
+following pass.
+
+Setting the prep_early module parameter to 0 restores the previous
+behaviour.
+
+Scrolling a page in Chrome in Fast mode (A2, 7 frames), three 15 s runs
+each, the median time from one pass to the next went from 163.7 to
+154.2 ms and the passes from 266 to 287.
+
+Based on KompaktDevice PR #6 for 4.19 (patch 0066, since parked), which
+assumed a fixed 15.2 ms per waveform frame, slept with the session lock
+held and took the early path for every frame.
+---
+ drivers/misc/mudita/eink_loader/eink_hal.h    |  1 +
+ .../misc/mudita/eink_loader/eink_spi_hal.c    | 22 ++++++++++
+ .../misc/mudita/eink_loader/kompakt_eink.c    | 44 +++++++++++++++----
+ 3 files changed, 59 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/eink_hal.h b/drivers/misc/mudita/eink_loader/eink_hal.h
+index 7aeb4156c..505ce860c 100644
+--- a/drivers/misc/mudita/eink_loader/eink_hal.h
++++ b/drivers/misc/mudita/eink_loader/eink_hal.h
+@@ -88,6 +88,7 @@ int eink_read(struct EinkHal* hw, void* buf, unsigned int size);
+ 
+ int eink_isReady(struct EinkHal* const hw);
+ void eink_waitForReady(struct EinkHal* const hw);
++void eink_waitForPassLeft(struct EinkHal* const hw, unsigned int lead_us);
+ 
+ int eink_get_battery_capacity(void);
+ 
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+index 8a7ff17b8..2039a4a13 100644
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -209,6 +209,7 @@ static u32 lut_len[3];
+ static unsigned long lut_seen;
+ 
+ static s64 rt_last_us, rt_min_us, rt_max_us, rt_total_us;
++static unsigned char rt_last_mode;
+ static unsigned long rt_count;
+ static DEFINE_SPINLOCK(rt_lock);
+ 
+@@ -220,6 +221,7 @@ static void eink_note_refresh(s64 us)
+         return;
+     spin_lock_irqsave(&rt_lock, flags);
+     rt_last_us = us;
++    rt_last_mode = last_mode;
+     if (rt_count == 0 || us < rt_min_us)
+         rt_min_us = us;
+     if (us > rt_max_us)
+@@ -1145,6 +1147,26 @@ static void eink_measure_done(void)
+     }
+ }
+ 
++/*
++ * Kompakt: wait until the pass in progress has lead_us left, judged by the last pass in the
++ * same mode, or until the panel is ready, which is all it waits for when that pass is not known.
++ */
++void eink_waitForPassLeft(struct EinkHal* const hw, unsigned int lead_us)
++{
++    while (refresh_pending && !eink_isReady(hw)) {
++        unsigned long flags;
++        s64 pass;
++
++        spin_lock_irqsave(&rt_lock, flags);
++        pass = rt_last_mode == last_mode ? rt_last_us : 0;
++        spin_unlock_irqrestore(&rt_lock, flags);
++        if (pass && pass - ktime_us_delta(ktime_get(), refresh_at) <= lead_us)
++            return;
++        usleep_range(500, 1000);
++    }
++}
++EXPORT_SYMBOL(eink_waitForPassLeft);
++
+ void eink_waitForReady(struct EinkHal* const hw)
+ {
+     unsigned int timeout_ms = 10000; /* 10 second timeout */
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 84e6cb13e..6e66a64c6 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -870,7 +870,11 @@ static void kd_a2_recheck(void)
+     mutex_unlock(&kd.api);
+ }
+ 
+-/* Upload a grey frame in the current waveform and refresh; no wait after. */
++/* Kompakt: the next frame, packed while the panel still draws the one before it. */
++static u8 *kd_packed;
++static int kd_packed_bpp;
++
++/* Upload a grey frame in the current waveform and refresh; no wait after. NULL sends kd_packed. */
+ static int kd_upload(const u8 *frame)
+ {
+     unsigned int n = kd_payload(kd.bpp);
+@@ -882,9 +886,13 @@ static int kd_upload(const u8 *frame)
+     if (ret == 0) {
+         kd.tx[0] = 0x10;
+         kd.tx[1] = kd.bpp == 1 ? 0 : kd.bpp == 2 ? 1 : 3;
+-        mutex_lock(&ki_mutex);
+-        kd_pack(frame, kd.tx + 2, kd.bpp, (const u8 (*)[256])ki.t, ki.bypass4);
+-        mutex_unlock(&ki_mutex);
++        if (frame) {
++            mutex_lock(&ki_mutex);
++            kd_pack(frame, kd.tx + 2, kd.bpp, (const u8 (*)[256])ki.t, ki.bypass4);
++            mutex_unlock(&ki_mutex);
++        } else {
++            memcpy(kd.tx + 2, kd_packed, n);
++        }
+         ret = kd_write(kd.tx, n + 2);
+     }
+     mutex_unlock(&kd.api);
+@@ -977,20 +985,38 @@ static u8 *kd_prev;
+ static bool kd_prev_ok;
+ static ktime_t kd_newest_at;
+ 
+-/* Kompakt: wait out the refresh in progress, then take the newest frame; nothing newer, nothing sent. */
++/* Kompakt: the newest frame is dithered and packed this long before the pass ends, so only its upload follows. */
++#define KD_PREP_LEAD_US 20000
++static unsigned int prep_early = 1;
++module_param(prep_early, uint, 0644);
++
++/*
++ * Kompakt: take the newest frame near the end of the refresh in progress and pack it, then
++ * wait the refresh out and send it; nothing newer, nothing sent.
++ */
+ static void kr_consume(void)
+ {
+     unsigned long flags;
++    const u8 *f;
+     int fresh;
+ 
+-    eink_waitForReady(kd.hal);
++    if (READ_ONCE(prep_early))
++        eink_waitForPassLeft(kd.hal, KD_PREP_LEAD_US);
++    else
++        eink_waitForReady(kd.hal);
+     spin_lock_irqsave(&kr.buf_lock, flags);
+     fresh = kr.fresh;
+     spin_unlock_irqrestore(&kr.buf_lock, flags);
+     if (fresh) {
+         memcpy(kd_prev, kr.buf[kr.r], KD_PIXELS);
+         kd_prev_ok = true;
+-        kd_upload(kr_frame_for_upload(kr_newest()));
++        f = kr_frame_for_upload(kr_newest());
++        mutex_lock(&ki_mutex);
++        kd_pack(f, kd_packed, kd.bpp, (const u8 (*)[256])ki.t, ki.bypass4);
++        mutex_unlock(&ki_mutex);
++        kd_packed_bpp = kd.bpp;
++        eink_waitForReady(kd.hal);
++        kd_upload(kd_packed_bpp == kd.bpp ? NULL : f);
+         kd_newest_at = ktime_get();
+     }
+     mutex_unlock(&kd.session);
+@@ -1533,7 +1559,8 @@ static int kd_start(void *spi)
+         kr.buf[i] = vzalloc(KD_PIXELS);
+     kr.dithered = vzalloc(KD_PIXELS);
+     kd_prev = vzalloc(KD_PIXELS);
+-    if (!kd.tx || !kd.cmd || !kr.buf[0] || !kr.buf[1] || !kr.buf[2] || !kr.dithered || !kd_prev)
++    kd_packed = vzalloc(KD_PIXELS / 2);
++    if (!kd.tx || !kd.cmd || !kr.buf[0] || !kr.buf[1] || !kr.buf[2] || !kr.dithered || !kd_prev || !kd_packed)
+         return -ENOMEM;
+     kr.w = 0;
+     kr.n = 1;
+@@ -1604,6 +1631,7 @@ static void kd_stop(void)
+     vfree(kr.buf[2]);
+     vfree(kr.dithered);
+     vfree(kd_prev);
++    vfree(kd_packed);
+     kd_prev = NULL;
+     kd_prev_ok = false;
+     memset(&kd, 0, sizeof(kd));
