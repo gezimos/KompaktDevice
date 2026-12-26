@@ -159,6 +159,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0148, 0149 | E-ink temperature: read at the controller's read speed (4 MHz, UC8179 needs a 230 ns cycle), not 13.65 MHz, where the byte came back halved and now and then with a bit flipped; then halved again on purpose, since Mudita's correction (+11) and the app's Text speeds are set on that scale, so every waveform keeps its 4.19 band; below zero reads as negative |
 | 0150 | `reboot recovery` (and bootloader, charger) works: the reboot-mode driver, which leaves the mode in the watchdog's register for LK, is built in as 4.19; as a module nothing loaded it and the phone started Android again |
 | 0151 | The DRM driver turns each frame 180 degrees for the upside-down panel, as 4.19's display overlay did for every layer (`MTK_LCM_PHYSICAL_ROTATION_HW`); the composer copies straight, and recovery is upright |
+| 0152 | A finger that wakes the phone keeps it awake for up to 2 s, until the fingerprint service has read it: KompaktOS 4.19 patch 0081 |
+| 0153–0155 | The host tools `sign-file` and `extract-cert` build with OpenSSL 3 and 4, which has no ENGINE API: three upstream commits |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's

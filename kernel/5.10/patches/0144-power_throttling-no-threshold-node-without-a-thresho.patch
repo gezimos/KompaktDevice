@@ -3,6 +3,9 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 14:02:19 -0800
 Subject: [PATCH] power_throttling: no threshold node without a threshold table
 
+low_battery_modify_threshold uses the threshold table of the three-level
+mode. This phone does not have that table, and reading the node caused a
+panic. Create it only when the table is there.
 ---
  .../mediatek/power_throttling/mtk_low_battery_throttling.c   | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)

@@ -4,6 +4,11 @@ Date: Mon, 21 Dec 2026 04:16:28 -0800
 Subject: [PATCH] Kompakt: ION serves the handle-based ioctls and MediaTek's
  address and cache commands the vendor userspace uses
 
+The vendor's camera, codecs and gralloc use the ION interface of 4.19:
+buffer handles, and MediaTek's custom commands for device addresses and cache
+maintenance. 5.10's ION has neither. Add them in ion_legacy.c, on top of the
+dma-bufs ION now hands out. An address stays valid until its buffer is freed,
+as before.
 ---
  drivers/staging/android/ion/Makefile      |   2 +-
  drivers/staging/android/ion/ion.c         |   9 +-

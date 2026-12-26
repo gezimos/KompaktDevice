@@ -4,6 +4,9 @@ Date: Mon, 21 Dec 2026 04:47:49 -0800
 Subject: [PATCH] Kompakt: 8 MB for the Wi-Fi driver's reserved buffers, 3 MB
  ran out after 230 TX buffers
 
+The gen4m driver takes its 768 TX buffers and the RX rings from the reserved
+memory. The 3 MB of the reference device tree ran out after 230 buffers and
+the driver failed to start. Reserve 8 MB.
 ---
  arch/arm64/boot/dts/mediatek/mt6761.dts | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

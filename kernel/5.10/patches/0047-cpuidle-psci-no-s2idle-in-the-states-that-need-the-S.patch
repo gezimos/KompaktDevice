@@ -3,6 +3,9 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 19:48:32 -0800
 Subject: [PATCH] cpuidle: psci: no s2idle in the states that need the SPM
 
+s2idle enters the deepest state that offers it. On this SoC the states past
+standby need the SPM set up first, which only happens on the suspend path, so
+s2idle must not enter them. Offer it only the first two.
 ---
  drivers/cpuidle/cpuidle-psci.c | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)

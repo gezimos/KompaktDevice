@@ -3,6 +3,10 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 14:23:21 -0800
 Subject: [PATCH] Kompakt board: device tree and defconfig
 
+Add the Kompakt overlay (Kompakt.dts, cust.dtsi) ported from Mudita's 4.19
+tree, and change MediaTek's MT6761 reference files where the board differs:
+battery, camera, SD card, touch, MT6357 and MT6370. kompakt.config starts
+the configuration fragment merged over MediaTek's reference config.
 ---
  arch/arm64/boot/dts/Kompakt/cust.dtsi         | 352 ++++++++++
  arch/arm64/boot/dts/mediatek/Kompakt.dts      | 630 ++++++++++++++++++

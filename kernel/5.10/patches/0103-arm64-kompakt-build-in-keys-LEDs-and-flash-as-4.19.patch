@@ -3,6 +3,8 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 09:45:19 -0800
 Subject: [PATCH] arm64: kompakt: build in keys, LEDs and flash, as 4.19
 
+Build in the drivers for the keys, the LEDs, the front light and the flash,
+so none has to be loaded as a module at boot.
 ---
  arch/arm64/configs/kompakt.config | 12 +++++++++++-
  1 file changed, 11 insertions(+), 1 deletion(-)

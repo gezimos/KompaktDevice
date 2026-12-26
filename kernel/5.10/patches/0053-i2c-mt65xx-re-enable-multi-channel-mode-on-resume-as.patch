@@ -3,6 +3,10 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 01:56:45 -0800
 Subject: [PATCH] i2c: mt65xx: re-enable multi-channel mode on resume, as 4.19
 
+The controllers shared with another processor lose their multi-channel mode
+in deep sleep, and the firmware has to set it again. Without it i2c3 (NFC)
+and i2c4 (camera) stopped answering after deep sleep. Ask for it on resume,
+as 4.19. 300 forced suspends ran clean with this.
 ---
  drivers/i2c/busses/i2c-mt65xx.c          | 12 ++++++++++++
  include/linux/soc/mediatek/mtk_sip_svc.h |  5 +++++

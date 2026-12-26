@@ -4,6 +4,9 @@ Date: Tue, 22 Dec 2026 15:25:58 -0800
 Subject: [PATCH] Kompakt: the 4.19 JPEG encoder interface the vendor camera
  uses for capture
 
+The vendor's camera encodes its photos through /proc/mtk_jpeg, the interface
+of MediaTek's 4.19 driver. Port that encoder: 4.19's register code, with
+buffers from ION and the clocks, power domain and larb of 5.10.
 ---
  arch/arm64/configs/kompakt.config             |   1 +
  drivers/misc/mediatek/Makefile                |   1 +

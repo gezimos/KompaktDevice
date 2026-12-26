@@ -4,6 +4,9 @@ Date: Tue, 22 Dec 2026 17:07:46 -0800
 Subject: [PATCH] Kompakt: the TEE driver's kernel clients pass kernel
  pointers, which fingerprint needs
 
+Without MICROTRUST_TEE_K_IOCTL the TEE driver treats the buffers of its
+kernel clients as user pointers and refuses them. The fingerprint driver is
+such a client.
 ---
  arch/arm64/configs/kompakt.config | 1 +
  1 file changed, 1 insertion(+)

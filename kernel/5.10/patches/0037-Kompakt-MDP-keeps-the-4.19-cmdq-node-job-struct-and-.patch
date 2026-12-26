@@ -4,6 +4,9 @@ Date: Tue, 22 Dec 2026 15:25:57 -0800
 Subject: [PATCH] Kompakt: MDP keeps the 4.19 cmdq node, job struct and event
  numbering the vendor userspace uses
 
+The vendor's MDP library opens the cmdq device under its 4.19 name and passes
+that version's job struct and hardware event numbers. Keep all three, so
+the library works without a rebuild.
 ---
  drivers/misc/mediatek/mdp/mdp_def.h          |   6 +-
  drivers/misc/mediatek/mdp/mdp_event_common.c | 565 ++++++++++++++-

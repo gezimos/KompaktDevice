@@ -4,6 +4,9 @@ Date: Wed, 23 Dec 2026 09:52:03 -0800
 Subject: [PATCH] arm64: kompakt: build in CCMNI, RPS, the connectivity-modem
  bridge and BTIF, as 4.19
 
+Build in the CCCI utilities, the modem's network interface, receive steering,
+the bridge between modem and connectivity chip, and BTIF, so none has to be
+loaded as a module at boot.
 ---
  arch/arm64/configs/kompakt.config | 7 +++++++
  1 file changed, 7 insertions(+)

@@ -3,6 +3,9 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 13:58:38 -0800
 Subject: [PATCH] misc: eink_loader: read meink.ko from the ramdisk in recovery
 
+kompakt_eink reads the waveforms from meink.ko on the vendor partition, which
+recovery does not mount, so the recovery menu was not drawn. Fall back to the
+copy in the ramdisk.
 ---
  drivers/misc/mudita/eink_loader/kompakt_eink.c | 8 ++++++--
  1 file changed, 6 insertions(+), 2 deletions(-)

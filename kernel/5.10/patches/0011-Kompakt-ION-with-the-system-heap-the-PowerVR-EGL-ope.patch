@@ -4,6 +4,8 @@ Date: Mon, 21 Dec 2026 04:08:20 -0800
 Subject: [PATCH] Kompakt: ION with the system heap, the PowerVR EGL opens
  /dev/ion
 
+The PowerVR EGL library in the vendor partition opens /dev/ion itself and
+does not fall back to DMA-BUF heaps. Build in ION and its system heap.
 ---
  arch/arm64/configs/kompakt.config | 3 +++
  1 file changed, 3 insertions(+)

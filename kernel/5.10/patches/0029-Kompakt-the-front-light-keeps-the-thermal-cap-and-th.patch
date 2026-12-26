@@ -4,6 +4,9 @@ Date: Mon, 21 Dec 2026 16:02:22 -0800
 Subject: [PATCH] Kompakt: the front light keeps the thermal cap, and the
  MT6370 shuts down on OVP and OCP
 
+leds-mtk ignored limit_hw_brightness, through which the thermal driver lowers
+the front light. Apply it again. Shut the MT6370 backlight down on
+over-voltage and over-current too, as the 4.19 device tree does.
 ---
  arch/arm64/boot/dts/mediatek/mt6370.dtsi | 2 ++
  drivers/leds/leds-mtk.c                  | 2 +-

@@ -3,6 +3,9 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 20:42:09 -0800
 Subject: [PATCH] pwm: mtk-disp: the front light runs 4.19's 4096-cycle period
 
+The PWM clock is ULPOSC1_D8 at 31.25 MHz, not 26 MHz. Ask for 4096 cycles of
+it, 7.63 kHz as on 4.19. The driver also rounded that period up to the next
+divider, although the register holds the cycles minus one: account for it.
 ---
  arch/arm64/boot/dts/mediatek/mt6761.dts | 4 ++--
  drivers/pwm/pwm-mtk-disp.c              | 3 ++-

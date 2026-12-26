@@ -4,6 +4,9 @@ Date: Mon, 21 Dec 2026 04:41:39 -0800
 Subject: [PATCH] Kompakt: the front light runs its full range and AAL leaves
  it alone
 
+Drop the hard cap of 80, Mudita's remap of level 2 to 0 and the debug prints
+from leds-mtk, so the front light uses its whole range. Keep MediaTek's
+ambient light engine (AAL) off it: only the brightness setting drives it.
 ---
  .../drm/mediatek/mediatek_v2/mtk_disp_aal.c    |  1 -
  drivers/leds/leds-mtk.c                        | 18 ------------------

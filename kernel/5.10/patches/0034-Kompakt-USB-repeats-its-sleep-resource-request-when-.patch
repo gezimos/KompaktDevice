@@ -4,6 +4,9 @@ Date: Mon, 21 Dec 2026 23:35:20 -0800
 Subject: [PATCH] Kompakt: USB repeats its sleep resource request when the
  sleep driver loads after it
 
+USB asks the sleep driver to keep the clocks it needs. When the sleep driver
+registers after USB has asked, that request was lost and the system could
+sleep with USB active. Repeat the request on registration.
 ---
  drivers/misc/mediatek/usb20/musb_core.c | 3 +++
  1 file changed, 3 insertions(+)

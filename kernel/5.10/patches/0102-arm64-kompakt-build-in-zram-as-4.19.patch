@@ -3,6 +3,8 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 08:43:07 -0800
 Subject: [PATCH] arm64: kompakt: build in zram, as 4.19
 
+Android sets up its swap on zram early in the boot. Build it in with zsmalloc
+and LZO, so it does not depend on a module.
 ---
  arch/arm64/configs/kompakt.config | 5 +++++
  1 file changed, 5 insertions(+)

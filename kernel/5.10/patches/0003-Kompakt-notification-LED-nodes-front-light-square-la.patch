@@ -4,6 +4,9 @@ Date: Fri, 18 Dec 2026 15:23:09 -0800
 Subject: [PATCH] Kompakt: notification LED nodes, front light square law, warm
  and white flash switches
 
+Give the MT6370 indicator the LED nodes the lights HAL writes, map the front
+light's brightness to its duty with a square law under kompakt,max-duty, and
+add the switches for the warm and white flash LEDs, as the 4.19 kernel has.
 ---
  arch/arm64/boot/dts/mediatek/Kompakt.dts |   5 +-
  drivers/leds/flash/leds-mt6370-flash.c   |  65 +++++-

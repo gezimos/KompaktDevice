@@ -3,6 +3,10 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 20:28:49 -0800
 Subject: [PATCH] pwm: mtk-disp: apply a new duty on MT6761 while the PWM runs
 
+A commit does not latch a new duty while the MT6761's PWM runs, so changing
+the brightness had no effect until the light was turned off and on. Bypass
+the double buffer through BLS_DEBUG, and do it before every update instead of
+only when the PWM starts.
 ---
  drivers/pwm/pwm-mtk-disp.c | 40 +++++++++++++++++++++++++-------------
  1 file changed, 27 insertions(+), 13 deletions(-)

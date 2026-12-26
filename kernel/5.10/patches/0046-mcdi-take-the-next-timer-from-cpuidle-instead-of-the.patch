@@ -4,6 +4,10 @@ Date: Tue, 22 Dec 2026 19:48:31 -0800
 Subject: [PATCH] mcdi: take the next timer from cpuidle instead of the stopped
  tick
 
+MCDI asked tick_nohz_get_sleep_length() for the next timer from inside the
+idle state, after the tick was stopped. That call is only valid before, and
+repeating it upsets the tick's bookkeeping. cpuidle has already stored the
+time in dev->next_hrtimer: use that.
 ---
  drivers/misc/mediatek/mcdi/common_v2/mtk_mcdi_state.c   | 2 +-
  drivers/misc/mediatek/mcdi/include/mcdi_v1/mtk_mcdi.h   | 3 ++-

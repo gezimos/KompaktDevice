@@ -3,6 +3,8 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 18:57:45 -0800
 Subject: [PATCH] Kompakt: no initcall_debug, as on 4.19
 
+The reference command line prints every initcall, which slows down the boot
+and fills the log. 4.19 does not do this.
 ---
  arch/arm64/boot/dts/mediatek/mt6761.dts | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

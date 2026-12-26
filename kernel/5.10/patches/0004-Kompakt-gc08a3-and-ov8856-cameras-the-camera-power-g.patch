@@ -3,6 +3,9 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 15:23:10 -0800
 Subject: [PATCH] Kompakt: gc08a3 and ov8856 cameras, the camera power gate
 
+Port the GC08A3 sensor driver and its calibration EEPROM from the 4.19 tree,
+list it with the OV8856, and take the sensors' power sequence and the camera
+power gate from there. The gate is what the camera switch in KompaktOS uses.
 ---
  .../misc/mediatek/cam_cal/src/isp3_m/Makefile |    1 +
  .../cam_cal/src/isp3_m/cam_cal_list.c         |    2 +

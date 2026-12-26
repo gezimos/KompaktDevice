@@ -4,6 +4,8 @@ Date: Tue, 22 Dec 2026 17:18:56 -0800
 Subject: [PATCH] Kompakt: power-efficient workqueues and tmpfs xattrs and
  ACLs, as 4.19
 
+Let unbound work run on CPUs that are already awake, and give tmpfs the
+extended attributes and ACLs Android expects. 4.19 has all three.
 ---
  arch/arm64/configs/kompakt.config | 4 ++++
  1 file changed, 4 insertions(+)

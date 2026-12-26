@@ -3,6 +3,10 @@ From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 15:23:10 -0800
 Subject: [PATCH] Kompakt: config without LTO, CFI and shadow call stack
 
+4.19 has no LTO, CFI or shadow call stack, and the port keeps the same
+baseline so that differences in behaviour come from the drivers. The
+fragment also turns on the gyroscope, pstore compression and the watchdog LK
+leaves armed, and leaves out MediaTek's FPSGO frame-pacing boost.
 ---
  arch/arm64/configs/kompakt.config | 20 ++++++++++++++++++--
  1 file changed, 18 insertions(+), 2 deletions(-)

@@ -4,6 +4,10 @@ Date: Mon, 21 Dec 2026 16:50:04 -0800
 Subject: [PATCH] Kompakt: i2c-mt65xx leaves NACK interrupts off on shared
  buses, as MediaTek's 4.19 driver
 
+MediaTek's 4.19 driver does not enable the NACK interrupts on a controller it
+shares with another processor, because the shared bus has to finish a NACKed
+transfer first. The 5.10 driver enables them everywhere. Leave them off on
+shared buses only.
 ---
  drivers/i2c/busses/i2c-mt65xx.c | 7 ++++---
  1 file changed, 4 insertions(+), 3 deletions(-)

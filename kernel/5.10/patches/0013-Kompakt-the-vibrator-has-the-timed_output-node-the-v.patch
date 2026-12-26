@@ -4,6 +4,10 @@ Date: Mon, 21 Dec 2026 05:10:03 -0800
 Subject: [PATCH] Kompakt: the vibrator has the timed_output node the vendor's
  HAL writes
 
+The vendor's vibrator HAL writes milliseconds to
+/sys/class/timed_output/vibrator/enable. Mainline dropped that class, so the
+phone did not vibrate. Provide the node from the regulator vibrator driver,
+within the limits of the device tree's min-limit and max-limit.
 ---
  drivers/leds/regulator-vibrator.c | 68 +++++++++++++++++++++++++++++++
  1 file changed, 68 insertions(+)

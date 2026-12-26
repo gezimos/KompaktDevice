@@ -4,6 +4,9 @@ Date: Tue, 22 Dec 2026 16:28:54 -0800
 Subject: [PATCH] Kompakt: the DVFSRC helper starts MT6761 vcore DVFS and
  reports the screen state to ATF, as 4.19's dvfsrc-up does
 
+This ATF starts vcore DVFS only when the kernel tells it to, and takes the
+screen state from the kernel as well. Send both calls from the helper, as
+dvfsrc-up does on 4.19.
 ---
  drivers/misc/mediatek/dvfsrc/dvfsrc-common.h |  1 +
  drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c | 46 +++++++++++++++++++-

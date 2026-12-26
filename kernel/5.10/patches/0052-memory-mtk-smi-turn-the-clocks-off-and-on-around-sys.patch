@@ -4,6 +4,9 @@ Date: Wed, 23 Dec 2026 01:56:44 -0800
 Subject: [PATCH] memory: mtk-smi: turn the clocks off and on around system
  sleep
 
+System sleep gated the SMI clocks while the kernel still counted them as on,
+and the camera's power domain could not turn off after that. Turn them off
+and on from the late system sleep callbacks, through runtime PM, as upstream.
 ---
  drivers/memory/mtk-smi.c | 4 ++++
  1 file changed, 4 insertions(+)

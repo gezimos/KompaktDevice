@@ -4,6 +4,9 @@ Date: Mon, 21 Dec 2026 14:40:09 -0800
 Subject: [PATCH] Kompakt: the fingerprint driver frees its IRQ once (KompaktOS
  0074)
 
+The EXIT ioctl and the driver's remove both free the interrupt, and a second
+free of the same one warns and unbalances its enable count. Clear the number
+once it is freed. This is KompaktOS 4.19 patch 0074.
 ---
  drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c | 7 ++++++-
  1 file changed, 6 insertions(+), 1 deletion(-)

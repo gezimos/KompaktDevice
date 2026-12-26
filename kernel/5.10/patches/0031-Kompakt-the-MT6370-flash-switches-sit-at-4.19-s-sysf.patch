@@ -4,6 +4,9 @@ Date: Mon, 21 Dec 2026 17:08:26 -0800
 Subject: [PATCH] Kompakt: the MT6370 flash switches sit at 4.19's sysfs paths,
  where the ROM writes and labels them
 
+KompaktOS writes the warm and white flash switches at the paths 4.19 gives
+them, and its policy labels those paths. Create the attributes there instead
+of on the 5.10 device, so the system needs no change.
 ---
  drivers/leds/flash/leds-mt6370-flash.c | 73 +++++++++++++++++---------
  1 file changed, 48 insertions(+), 25 deletions(-)
