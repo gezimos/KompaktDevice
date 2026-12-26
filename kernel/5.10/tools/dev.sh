@@ -34,7 +34,7 @@ build() {
     local t=modules
     [ "${1:-}" = all ] && t="Image.gz dtbs modules"
     (cd "$K" && make -j"$(nproc)" ARCH=arm64 O="$O" LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
-        CRYPTO_LIBS="$B/engstub.o -lcrypto" $t 2>&1) | grep -E ' error:|ERROR:|\*\*\* |undefined' | sed "s|$K/||" | head -20
+        $t 2>&1) | grep -E ' error:|ERROR:|\*\*\* |undefined' | sed "s|$K/||" | head -20
     [ "${PIPESTATUS[0]}" = 0 ] && echo "built"
 }
 

@@ -19,10 +19,10 @@ hwc/        the display composer (hwcomposer.mt6761.so): SurfaceFlinger's frame 
 
 ```sh
 git clone --depth 1 https://github.com/minimalcompany/mp01-kernel kernel/mudita/k510
-git -C kernel/mudita/k510 am "$PWD"/kernel/5.10/patches/*.patch
+git -C kernel/mudita/k510 am --keep-cr "$PWD"/kernel/5.10/patches/*.patch     # some files have CRLF line ends
 kernel/5.10/modules/fetch.sh kernel/mudita/k510-modules
 TOOLCHAIN=<clang-r416183b> MODS=kernel/mudita/k510-modules \
-    kernel/5.10/tools/build.sh kernel/mudita/k510 out510 <stock vendor/lib/modules>
+    kernel/5.10/tools/build.sh kernel/mudita/k510 out510        # needs bc
 kernel/5.10/tools/backup.sh <backup dir>
 kernel/5.10/tools/try-boot.sh out510 <backup dir>        # --go writes boot_b and dtbo_b through mtkclient, --restore puts them back
 ```

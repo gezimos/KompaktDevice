@@ -3,13 +3,13 @@
 #
 # usage: build.sh <kernel src> <out dir>
 # EXTRA_CONFIG=<fragment> is merged last (for example without debug info, which saves a few GB).
-# needs: TOOLCHAIN (AOSP clang-r416183b), a modules tree from modules/fetch.sh in $MODS
+# needs: TOOLCHAIN (AOSP clang-r416183b), a modules tree from modules/fetch.sh in $MODS, bc
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 KSRC=$(realpath "${1:?usage: build.sh <kernel src> <out dir>}")
 OUT=$(realpath -m "${2:?}")
-TC=${TOOLCHAIN:?set TOOLCHAIN to AOSP clang-r416183b}
-MODS=${MODS:-$OUT/modules-top}
+TC=$(realpath "${TOOLCHAIN:?set TOOLCHAIN to AOSP clang-r416183b}")
+MODS=$(realpath "${MODS:?set MODS to the tree modules/fetch.sh made}")
 
 export PATH=$TC/bin:$PATH
 M=(ARCH=arm64 O="$OUT" LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-)
@@ -22,5 +22,5 @@ make "${M[@]}" olddefconfig
 
 make -j"$(nproc)" "${M[@]}" Image.gz dtbs modules
 
-[ -d "$MODS" ] && "$HERE/../modules/build.sh" "$KSRC" "$OUT" "$MODS" "$OUT/vendor-modules"
+"$HERE/../modules/build.sh" "$KSRC" "$OUT" "$MODS" "$OUT/vendor-modules"
 ls -l "$OUT/arch/arm64/boot/Image.gz" "$OUT/arch/arm64/boot/dts/mediatek/"{mt6761,Kompakt}.dtb

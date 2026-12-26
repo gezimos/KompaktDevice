@@ -45,6 +45,6 @@ install_ko "$C/fmradio/Build/mt6631/fmradio_drv_mt6631.ko" fmradio_drv_mt6631.ko
 mk "$C/connfem" "$SYM"
 install_ko "$C/connfem/connfem.ko" connfem.ko
 
-# the PowerVR DDK of the running 4.19 kernel (1.15@6070602)
-mk "$B/gpu/gpu_rgx/m1.15ED6070602"
+# the PowerVR DDK of the running 4.19 kernel (1.15@6070602); the kernel has its GPU support built in (=y)
+mk "$B/gpu/gpu_rgx/m1.15ED6070602" CONFIG_MTK_GPU_SUPPORT=m
 install_ko "$B/gpu/gpu_rgx/m1.15ED6070602/pvrsrvkm.ko" pvrsrvkm.ko
