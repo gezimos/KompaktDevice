@@ -219,6 +219,15 @@ Checked after: vcore and DRAM follow requests both ways, the GPU runs 660 MHz at
 
 The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; the SPI controller is up from first stage.
 
+### In a KompaktOS build
+
+`KERNEL510=out510 HWC510=<hwcomposer.mt6761.so> vendor/scripts/build-vendor.sh <build number>` runs
+`apply-kernel-510.sh` on the vendor stage. It replaces the 4.19 modules, puts the composer in place, has init load
+the modules, and labels the sysfs paths that moved, so nothing loads from `/data`. `kompakt510.rc` and `load.sh` are
+for test boots only. The image is 8 MiB larger: `meink.ko` stays for its waveforms and pictures. The 4.19 kernel does
+not run on it. Checked: the script on the 1.2 release's vendor files, that the policy compiles with the phone's
+`secilc`, and that the filesystem fits. Not yet built into a signed image or booted.
+
 ## Left out on purpose
 
 - MediaTek's 5.10 scheduler, and FPSGO with it: four equal cores gain little from its placement, and its frequency
@@ -228,6 +237,8 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   MediaTek's `libtouch_ll_wrap`, which KompaktOS does not have; the service's touch hint works.
 - The GPU cap at 15 % battery (390 MHz on 4.19): 4.19's own code marks it `todo: disable it` and MediaTek's 5.10 DT
   sets no limit. The low-voltage and over-current caps (485 MHz) are kept.
+- KompaktOS 4.19 patch 0080 (vsync on a steady 60 Hz grid): it changes MediaTek's 4.19 display driver, which is not
+  built here. `hwc/` times its vsync from the monotonic clock the same way.
 - An SPI clock above 13.65 MHz: image data at 18.2 MHz put the panel's controller out of step until a restart, as on 4.19.
 
 ## Open
@@ -235,16 +246,19 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 - Recovery boots and draws upright in black on white, with this build's e-ink modules from the ramdisk (0143, 0150, 0151).
 - Video recording: 1080p ran at 29 fps on a settled phone, and at 23 fps on the current build within two minutes of the
   first unlock, under heavy load. The current build is not yet measured settled.
+- Standby overnight (01:00 to 07:00, screen off): 24 to 32 mA and 22 to 30 % awake over 3 nights, against 29 to 53 mA
+  and 52 to 69 % over 5 nights of 4.19. Everyday use, not a controlled test.
+- Not tested: SD card, headset calls, wireless charging, a weak battery, and 0152 on the phone.
 - Standby: the kernel sleeps 20 to 50 s at a time with the radios off. With them on it wakes every few seconds, mostly
   for Wi-Fi packets and the modem (0145 names the interrupt). With Wi-Fi calling on, the modem reports signal every
   5 s: QNS asks for reports while idle and the vendor RIL answers with `AT+ECSQ=1`, the same on 4.19.
-- Boot-time policy: `load.sh` loads the out-of-tree modules from `/data` and binds the composer; SELinux stays enforcing.
+- A test boot loads the out-of-tree modules and the composer from `/data` (`load.sh`), and init's attempts to load the
+  4.19 modules are refused. SELinux stays enforcing.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint works after a boot with no manual step. A match takes 0.2 to 0.8 s (the sensor retries weak images);
   a press of the key it sits in discards a match made just before it, which is Android's rule for such sensors.
-- SELinux denials left, all in KompaktOS's policy: `system_suspend` cannot read `/sys/class/wakeup` (new in 5.4,
-  so unlabelled); the codec's `emi_ctrl/concurrency_scenario` and some `vendor_default_prop` reads are denied on
-  4.19 too.
+- SELinux on a test boot denies `system_suspend` the wake-up sources whose paths moved, and the codec its
+  `emi_ctrl/concurrency_scenario`; `apply-kernel-510.sh` has the labels. Some `vendor_default_prop` reads are denied on 4.19 too.
 - 2 of 5 boots log an EMI MPU read violation by the connectivity chip at `0x80000000`: its default window, read
   between `wmt_drv` protecting its memory and remapping the window to it. Blocked, and the order is 4.19's.
 - Phone settings, not in this tree: FUSE passthrough (`persist.sys.fuse.passthrough.enable`, reads through
@@ -259,4 +273,3 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
   frame, most likely priming its shader cache.
 - Idle: SODI is entered now that unused clocks go off at boot; SODI3 too, with the cable out; deep idle is not.
 - Not carried: `nvrom_write`; about 300 flagged Mudita files are unread.
-- `init.project.rc` loads the 4.19 vendor modules by name; 5.10 rejects them.
