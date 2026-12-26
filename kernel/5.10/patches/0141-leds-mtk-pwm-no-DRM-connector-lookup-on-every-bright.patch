@@ -11,7 +11,7 @@ each change logged an error.
  1 file changed, 1 insertion(+), 3 deletions(-)
 
 diff --git a/drivers/leds/leds-mtk-pwm.c b/drivers/leds/leds-mtk-pwm.c
-index 0bc3e2e61..cb6ea262c 100644
+index 26c5516ac..696707d05 100644
 --- a/drivers/leds/leds-mtk-pwm.c
 +++ b/drivers/leds/leds-mtk-pwm.c
 @@ -39,8 +39,7 @@ struct mt_leds_pwm {
@@ -29,6 +29,6 @@ index 0bc3e2e61..cb6ea262c 100644
  	unsigned int max = mdev->conf.max_hw_brightness;
  	unsigned long long duty = led_dat->pwmstate.period;
 -	printk("%s enter\n", __func__);
- 	if (led_dat->max_duty) {
- 		/* Kompakt: 4.19's square law, max_duty of 4096 at the top level and at least 1 */
- 		u64 b = clamp(brightness, 0, (int)max);
+ 	if (led_dat->duty_per_level) {
+ 		/* Kompakt: each level adds the same light; level 1 is a duty too short to see */
+ 		u64 fine = brightness > 1 ?

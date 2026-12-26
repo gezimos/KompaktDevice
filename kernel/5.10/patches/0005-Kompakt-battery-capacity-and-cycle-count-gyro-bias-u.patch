@@ -38,7 +38,7 @@ NXP's secure element driver, which the vendor's eSE HAL opens.
  create mode 100755 drivers/nfc/nxp-p61/p73.h
 
 diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
-index c22398b4e..858896949 100644
+index 6cd663363..a2ea1b0e9 100644
 --- a/arch/arm64/boot/dts/mediatek/Kompakt.dts
 +++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
 @@ -631,3 +631,8 @@ &emicen {

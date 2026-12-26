@@ -11,7 +11,7 @@ does.
  1 file changed, 5 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 3a26fa6e4..4d7d11a41 100644
+index 78d35ddc0..72c47277f 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -4308,3 +4308,8 @@ &utos {

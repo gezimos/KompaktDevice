@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:32:45 -0800
+Subject: [PATCH] ASoC: mediatek: mt6357: the volume booster chooses the
+ speaker amp's mode
+
+The number of pulses sent when the one-wire speaker amplifier starts picks its
+mode. The driver always sends 3, which is loud and hisses while the amp is on;
+mode 6 has no hiss but is quieter.
+
+Make the mode a parameter, extamp_mode, read at each amp start: 3, the default,
+or 6. KompaktOS 1.4's vendor image opens the file and the Kompakt app's Volume
+booster writes it, under the codec's 4.19 object name, mtk_soc_codec_6357. This
+is KompaktOS's 4.19 patch 0073.
+---
+ sound/soc/mediatek/codec/mtk-soc-codec-6357.c   | 17 ++++++++++++++++-
+ sound/soc/mediatek/common_int/mtk-auddrv-gpio.c |  2 ++
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/mediatek/codec/mtk-soc-codec-6357.c b/sound/soc/mediatek/codec/mtk-soc-codec-6357.c
+index 1fa8f9e36..739fed116 100644
+--- a/sound/soc/mediatek/codec/mtk-soc-codec-6357.c
++++ b/sound/soc/mediatek/codec/mtk-soc-codec-6357.c
+@@ -3685,15 +3685,30 @@ static int Speaker_Amp_Set(struct snd_kcontrol *kcontrol,
+ 	}
+ 	return 0;
+ }
++/* Kompakt: the external amp's mode, read at each amp start. 3 (MediaTek's) is loud and hisses
++ * while it is on, 6 is quieter with no hiss: the Kompakt app's Volume booster writes 3 or 6.
++ */
++static int extamp_mode = 3;
++#undef MODULE_PARAM_PREFIX
++#define MODULE_PARAM_PREFIX "mtk_soc_codec_6357."	/* the object's name on 4.19, where the app looks */
++module_param(extamp_mode, int, 0644);
+ static void Ext_Speaker_Amp_Change(bool enable)
+ {
+ 	pr_debug("%s(), enable %d\n", __func__, enable);
+ #define SPK_WARM_UP_TIME        (25)	/* unit is ms */
+ 	if (enable) {
++		/* Kompakt: only the two modes tested on the speaker; anything else is 3 */
++		int mode = READ_ONCE(extamp_mode) == 6 ? 6 : 3;
++		static int logged_mode;
++
++		if (mode != logged_mode) {
++			pr_info("%s(), kompakt: ext amp mode %d\n", __func__, mode);
++			logged_mode = mode;
++		}
+ 		AudDrv_GPIO_EXTAMP_Select(false, 3);
+ 		/*udelay(1000); */
+ 		usleep_range(1 * 1000, 2 * 1000);
+-		AudDrv_GPIO_EXTAMP_Select(true, 3);
++		AudDrv_GPIO_EXTAMP_Select(true, mode);
+ 		usleep_range(5 * 1000, 10 * 1000);
+ 	} else {
+ 		AudDrv_GPIO_EXTAMP_Select(false, 3);
+diff --git a/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c b/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c
+index 491b3e825..a06f242e4 100644
+--- a/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c
++++ b/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c
+@@ -476,6 +476,8 @@ int AudDrv_GPIO_EXTAMP_Select(int bEnable, int mode)
+ 			extamp_mode = 1;
+ 		else if (mode == 2)
+ 			extamp_mode = 2;
++		else if (mode == 6)
++			extamp_mode = 6; /* Kompakt: the Volume booster off; MediaTek sent 3 at most */
+ 		else
+ 			extamp_mode = 3; /* default mode is 3 */
+ 

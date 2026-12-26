@@ -12,7 +12,7 @@ divider, although the register holds the cycles minus one: account for it.
  2 files changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 3f2af20da..aa54c998e 100644
+index 06aad6473..aceb14fc9 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -4288,8 +4288,8 @@ &mtk_leds {
@@ -25,7 +25,7 @@ index 3f2af20da..aa54c998e 100644
 +		pwms = <&disp_pwm 0 131072>;
  		pwm-names = "lcd-backlight";
  		max-hw-brightness = <255>;
- 		kompakt,max-duty = <2040>;	/* of 4096 at level 255, stock's top */
+ 		kompakt,duty-per-level = <8>;	/* of 4096: 2032 at level 255, stock's top */
 diff --git a/drivers/pwm/pwm-mtk-disp.c b/drivers/pwm/pwm-mtk-disp.c
 index 575a20999..e193b05f4 100644
 --- a/drivers/pwm/pwm-mtk-disp.c

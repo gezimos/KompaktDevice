@@ -62,7 +62,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 |---|---|
 | 0001 | board: `Kompakt.dts`, `Kompakt/cust.dtsi` from the shipping dtbo, Mudita's SoC, PMIC, SD, camera and touch DT, the DSI panel off, EMI ranks LK does not write, `kompakt.config` |
 | 0002 | `drm/tiny/kompakt-drm.c`, a DRM device with mtkfb's e-ink exports, blank events and a `doze` node for the always-on display; Mudita's e-ink loader, battery monitor, Offline+ switch, touch, fingerprint |
-| 0003 | notification LED, front light on 4.19's square law (`kompakt,max-duty`), warm and white flash |
+| 0003 | notification LED, front light on a straight line (`kompakt,duty-per-level`), as KompaktOS 1.4's 0060: its app counts in these levels, warm and white flash |
 | 0004 | gc08a3 and ov8856 cameras, EEPROM, camera power gate |
 | 0005 | battery capacity and cycles, gyro bias, USB serial, NXP eSE; Mudita's charger edits (1.5 A on a Qi pad, GPIO4) |
 | 0006 | config: no LTO, CFI, shadow call stack or FPSGO, the system dma-heap built in |
@@ -161,6 +161,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0151 | The DRM driver turns each frame 180 degrees for the upside-down panel, as 4.19's display overlay did for every layer (`MTK_LCM_PHYSICAL_ROTATION_HW`); the composer copies straight, and recovery is upright |
 | 0152 | A finger that wakes the phone keeps it awake for up to 2 s, until the fingerprint service has read it: KompaktOS 4.19 patch 0081 |
 | 0153–0155 | The host tools `sign-file` and `extract-cert` build with OpenSSL 3 and 4, which has no ENGINE API: three upstream commits |
+| 0156 | `extamp_mode`: the Kompakt app's Volume booster picks the speaker amp's mode, KompaktOS 4.19 patch 0073 |
+| 0157, 0158 | Routine lines stay out of the kernel log, which held 17 minutes: touch points, eMMC tuning, thermal, BTIF and USB; KompaktOS 4.19 patches 0076 and 0075 |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's

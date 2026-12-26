@@ -10,7 +10,7 @@ and fills the log. 4.19 does not do this.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 9ccd07194..3f2af20da 100644
+index f41d7e478..06aad6473 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -436,7 +436,7 @@ chosen: chosen {
