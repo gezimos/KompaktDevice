@@ -155,6 +155,8 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0157 | E-ink: the next frame is dithered and packed while the pass before it ends, from the HAL's measured pass length, so only its upload follows; scrolling in Fast 163.7 → 154.2 ms a pass (`prep_early`, from KompaktDevice #6) |
 | 0158 | E-ink: the render thread runs at the lowest real-time priority; with every core busy the longest wait between passes fell from up to 11 s to 0.25 s |
 | 0159, 0160 | E-ink temperature: read at the controller's read speed (4 MHz, UC8179 needs a 230 ns cycle), not 13.65 MHz, where the byte came back halved and now and then with a bit flipped; then halved again on purpose, since Mudita's correction (+11) and the app's Text speeds are set on that scale, so every waveform keeps its 4.19 band; below zero reads as negative |
+| 0161 | `reboot recovery` (and bootloader, charger) works: the reboot-mode driver, which leaves the mode in the watchdog's register for LK, is built in as 4.19; as a module nothing loaded it and the phone started Android again |
+| 0162 | The DRM driver turns each frame 180 degrees for the upside-down panel, as 4.19's display overlay did for every layer (`MTK_LCM_PHYSICAL_ROTATION_HW`); the composer copies straight, and recovery is upright |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
@@ -226,8 +228,7 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 
 ## Open
 
-- Recovery on 5.10 has not been booted. Its init panics if a listed module fails to load, so `try-boot.sh` puts this
-  build's e-ink modules in the ramdisk.
+- Recovery boots and draws upright in black on white, with this build's e-ink modules from the ramdisk (0154, 0161, 0162).
 - Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
 - Standby: the kernel sleeps 20 to 50 s at a time with the radios off. With them on it wakes every few seconds, mostly

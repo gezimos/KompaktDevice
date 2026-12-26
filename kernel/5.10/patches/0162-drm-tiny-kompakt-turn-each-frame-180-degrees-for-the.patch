@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 16:31:59 -0800
+Subject: [PATCH] drm/tiny: kompakt: turn each frame 180 degrees for the panel
+
+The panel is mounted upside down, and the e-ink driver and its sleep
+picture take frames turned 180 degrees. On 4.19 the display overlay
+turned every layer as it composed (MTK_LCM_PHYSICAL_ROTATION_HW, ddp_ovl)
+and mtkfb handed its captured output to the e-ink driver, so Android and
+recovery both drew upright. On 5.10 the hardware composer did the turn,
+so recovery, which draws through DRM itself, came out upside down.
+
+Turn the frame while copying it from the framebuffer, in the same pass
+that sets the opaque fourth byte. The composer copies straight.
+---
+ drivers/gpu/drm/tiny/kompakt-drm.c | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
+index 6eda5be23..e562413e4 100644
+--- a/drivers/gpu/drm/tiny/kompakt-drm.c
++++ b/drivers/gpu/drm/tiny/kompakt-drm.c
+@@ -224,6 +224,7 @@ static void kompakt_eink_update(struct drm_simple_display_pipe *pipe,
+ 	struct kompakt_eink *ke = container_of(pipe, struct kompakt_eink, pipe);
+ 	struct drm_plane_state *state = pipe->plane.state;
+ 	struct drm_rect rect;
++	const u32 *src;
+ 	void *vaddr;
+ 	u32 *px;
+ 	int i;
+@@ -236,11 +237,17 @@ static void kompakt_eink_update(struct drm_simple_display_pipe *pipe,
+ 	if (IS_ERR(vaddr))
+ 		return;
+ 	mutex_lock(&screen_lock);
+-	memcpy(ke->frame, vaddr + state->fb->offsets[0], FBSIZE);
+-	drm_gem_shmem_vunmap(state->fb->obj[0], vaddr);
+-	/* mtkfb's frame had an opaque fourth byte (read on the phone); XRGB leaves it undefined. */
++	/*
++	 * The panel is mounted upside down: the e-ink driver and its sleep picture take frames
++	 * turned 180 degrees. On 4.19 the display overlay turned every layer as it composed
++	 * (MTK_LCM_PHYSICAL_ROTATION_HW) and mtkfb captured its output, so every client drew
++	 * upright, recovery too. mtkfb's frame also had an opaque fourth byte (read on the
++	 * phone); XRGB leaves it undefined.
++	 */
++	src = vaddr + state->fb->offsets[0];
+ 	for (px = (u32 *)ke->frame, i = 0; i < FBSIZE / 4; i++)
+-		px[i] |= 0xff000000;
++		px[i] = src[FBSIZE / 4 - 1 - i] | 0xff000000;
++	drm_gem_shmem_vunmap(state->fb->obj[0], vaddr);
+ 	mutex_unlock(&screen_lock);
+ 	queue_work(system_highpri_wq, &ke->flush);
+ }
