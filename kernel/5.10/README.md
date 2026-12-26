@@ -93,7 +93,7 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | 0039 | `dramc` gets the RAM type and speeds this LK does not pass: LPDDR3, 1866/1534/1466 |
 | 0040, 0041 | USB repeats its SPM resource request when the sleep driver loads after it (plugged-in deep sleep); device-only USB follows unplug and replug from charger detection (the latter undone by 0061) |
 | 0042 | ION serves the 4.19 handle ioctls and MediaTek's custom commands (`GET_PHYS`, `GET_IOVA`, cache sync); a buffer's device address lives as long as the buffer, as with 4.19's M4U, for 32-bit callers too; replaces 0015's stub |
-| 0043 | the ISP driver keeps 4.19's ioctl numbering and structs |
+| 0043 | the ISP driver keeps 4.19's ioctl numbering and structs; the HAL's bandwidth request (bytes a frame, fps) is voted as 4.19 did, ×1.33, on the IMGO port |
 | 0044 | MDP: `/dev/mtk_cmdq`, 4.19's `cmdqSecDataStruct` and 4.19's cmdq event numbering |
 | 0045 | the SMI debug driver maps larbs without device-managed resources, so larb1 (video codec, JPEG) binds |
 | 0046 | the video codec requests its interrupts level-low, as 4.19 |

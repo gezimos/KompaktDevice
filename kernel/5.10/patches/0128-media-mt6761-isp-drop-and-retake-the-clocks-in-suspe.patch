@@ -15,10 +15,10 @@ one reference; this retakes as many as were dropped.
  1 file changed, 55 insertions(+), 91 deletions(-)
 
 diff --git a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
-index ae48ededc..6217a6c75 100644
+index 07b644b6b..926d991a1 100644
 --- a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
 +++ b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
-@@ -13178,8 +13178,50 @@ static signed int ISP_remove(struct platform_device *pDev)
+@@ -13184,8 +13184,50 @@ static signed int ISP_remove(struct platform_device *pDev)
   ******************************************************************************/
  static signed int bPass1_On_In_Resume_TG1;
  static signed int bPass1_On_In_Resume_TG2;
@@ -69,7 +69,7 @@ index ae48ededc..6217a6c75 100644
  	return 0;
  }
  
-@@ -13188,6 +13230,19 @@ static signed int ISP_suspend(struct platform_device *pDev, pm_message_t Mesg)
+@@ -13194,6 +13236,19 @@ static signed int ISP_suspend(struct platform_device *pDev, pm_message_t Mesg)
   ******************************************************************************/
  static signed int ISP_resume(struct platform_device *pDev)
  {
@@ -89,7 +89,7 @@ index ae48ededc..6217a6c75 100644
  	return 0;
  }
  
-@@ -13236,90 +13291,6 @@ int ISP_pm_restore_noirq(struct device *device)
+@@ -13242,90 +13297,6 @@ int ISP_pm_restore_noirq(struct device *device)
  /*---------------------------------------------------------------------------*/
  #endif /*CONFIG_PM */
  /*---------------------------------------------------------------------------*/
@@ -180,7 +180,7 @@ index ae48ededc..6217a6c75 100644
  
  #if IS_ENABLED(CONFIG_OF)
  static const struct of_device_id isp_of_ids[] = {
-@@ -13641,13 +13612,6 @@ static signed int __init ISP_Init(void)
+@@ -13647,13 +13618,6 @@ static signed int __init ISP_Init(void)
  	for (i = 0; i < _rt_dma_max_; i++)
  		m_LastMNum[i] = 0;
  

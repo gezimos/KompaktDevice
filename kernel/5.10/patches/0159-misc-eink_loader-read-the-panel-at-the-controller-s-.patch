@@ -17,7 +17,7 @@ Read at 4 MHz. A read is two bytes, so the time is unchanged in practice.
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
-index 2039a4a13..1dfaa8009 100644
+index 8dca62c08..89cdbe743 100644
 --- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
 +++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
 @@ -29,6 +29,7 @@ MODULE_DESCRIPTION("Meink hardware abstraction layer");

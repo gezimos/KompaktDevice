@@ -4,11 +4,14 @@ Date: Tue, 22 Dec 2026 11:28:51 -0800
 Subject: [PATCH] Kompakt: the ISP driver keeps the 4.19 ioctl numbering and
  structs the vendor camera userspace was built against
 
+The camera HAL asks for bandwidth with ISP_SET_PM_QOS_INFO, 4.19's bytes
+a frame and fps; 4.19 voted their product times 1.33 MB/s. The 5.10 driver
+votes per port, so that total goes on the IMGO port's path.
 ---
  .../mediatek/cameraisp/src/isp_3/cam_qos_3.c  | 62 -------------------
- .../cameraisp/src/isp_3/camera_isp_3_m.c      |  7 +--
+ .../cameraisp/src/isp_3/camera_isp_3_m.c      | 13 ++--
  .../cameraisp/src/isp_3/inc/camera_isp.h      | 18 ++----
- 3 files changed, 7 insertions(+), 80 deletions(-)
+ 3 files changed, 13 insertions(+), 80 deletions(-)
 
 diff --git a/drivers/misc/mediatek/cameraisp/src/isp_3/cam_qos_3.c b/drivers/misc/mediatek/cameraisp/src/isp_3/cam_qos_3.c
 index 6a63281df..0ac0c6c7e 100644
@@ -91,10 +94,23 @@ index 6a63281df..0ac0c6c7e 100644
  		{
  			ret = mtk_icc_set_bw(gCAM_BW_REQ[module][portID],
 diff --git a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
-index d364edfe7..ae48ededc 100644
+index d364edfe7..07b644b6b 100644
 --- a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
 +++ b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
-@@ -11211,7 +11211,6 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+@@ -8146,6 +8146,12 @@ static bool ISP_PM_QOS_CTRL_FUNC(unsigned int bIsOn, unsigned int module)
+ 			G_PM_QOS[module].port_bw[port].peak = 0;
+ 		}
+ 		log_inf("PM_QoS Clr BW: module[%d]\n", module);
++	} else {
++		/* Kompakt: the HAL gives bytes a frame and fps, as on 4.19, which voted that times 1.33 */
++		u64 mbps = (u64)G_PM_QOS[module].bw_sum * G_PM_QOS[module].fps;
++
++		do_div(mbps, 1000000);
++		G_PM_QOS[module].port_bw[_imgo_].avg = mbps * 133 / 100;
+ 	}
+ 	if (G_PM_QOS[module].upd_flag && G_PM_QOS[module].sof_flag) {
+ 
+@@ -11211,7 +11217,6 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
  	case ISP_SET_PM_QOS_INFO:
  		{
  			struct ISP_PM_QOS_INFO_STRUCT pm_qos_info;
@@ -102,7 +118,7 @@ index d364edfe7..ae48ededc 100644
  
  			if (copy_from_user(&pm_qos_info, (void *)Param,
  				sizeof(struct ISP_PM_QOS_INFO_STRUCT)) == 0) {
-@@ -11227,12 +11226,10 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
+@@ -11227,12 +11232,10 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
  				}
  				G_PM_QOS[pm_qos_info.module].bw_sum =
  					pm_qos_info.bw_value;
