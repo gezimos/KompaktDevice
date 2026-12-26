@@ -18,15 +18,18 @@ load() {    # <group> [seconds after each module]
 }
 
 if [ "${1:-}" = late ]; then
+    [ -e /dev/.kompakt510-skipped ] && exit 0    # nothing was loaded, and the count stays for the retry
     # as init.wlan_drv.rc and init.fmradio_drv.rc do: Wi-Fi takes the firmware's memory from wmt_drv, which only has it once the chip is up
     { until [ "$(getprop vendor.connsys.driver.ready)" = yes ]; do sleep 0.2; done; load wlan; } &
     until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 5; done
+    [ "$(getprop vendor.connsys.driver.ready)" = yes ] && wait    # a Wi-Fi load that takes the boot down counts too
     echo 0 > $D/unfinished
     exit 0
 fi
 n=$(cat $D/unfinished 2>/dev/null || echo 0)    # boots that never completed: two in a row, and it loads nothing
-[ "$n" -ge 2 ] && { log "skipped: $n boots in a row did not complete; echo 0 > $D/unfinished to retry"; exit 0; }
+[ "$n" -ge 2 ] && { touch /dev/.kompakt510-skipped; log "skipped: $n boots in a row did not complete; echo 0 > $D/unfinished to retry"; exit 0; }
 echo $((n + 1)) > $D/unfinished
+sync    # on disk before the modules that could take the boot down
 sh $D/fixup.sh
 # what init has already run for nodes that are not there yet; it does the later sections itself
 perms=$(sh $D/perms.sh '^on (early-init|init|early-fs|fs|post-fs|late-fs)[[:space:]]*$' |
