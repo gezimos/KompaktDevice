@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fast loop on a Kompakt that runs the 5.10 test boot image, root over adb. Local, not in the repo.
+# Fast loop on a Kompakt that runs the 5.10 test boot image, root over adb.
 #
 #   dev.sh build [all]        incremental modules (all: also Image.gz and dtbs), errors only
 #   dev.sh load <module>...   stage with dependencies, push, insmod what is not loaded, show the log
@@ -130,7 +130,7 @@ install_() {
         done
     done
     rm "$a/.seen"
-    cp "$T/load.sh" "$T/fixup.sh" "$T/perms.sh" "$W/hwc/hwcomposer.mt6761.so" "$a/"
+    cp "$T/load.sh" "$T/perms.sh" "$W/hwc/hwcomposer.mt6761.so" "$a/"
     adb_ shell "rm -rf /data/local/tmp/kompakt510" && adb_ push -q "$a" /data/local/tmp/kompakt510 || return 1
     su_ "rm -rf /data/adb/kompakt510; mv /data/local/tmp/kompakt510 /data/adb/; chown -R 0:0 /data/adb/kompakt510; chmod 700 /data/adb/kompakt510"
     echo "installed $(ls "$a"/*.ko | wc -l) modules for $(cat "$a/release")"; rm -rf "$a"
@@ -168,5 +168,5 @@ case $cmd in
     perms) adb_ push -q "$T/perms.sh" /data/local/tmp/perms.sh && su_ 'sh /data/local/tmp/perms.sh | while read -r c a f; do [ -e "$f" ] && $c "$a" "$f"; done; rm -f /data/local/tmp/perms.sh' && echo "perms replayed" ;;
     hwc) hwc ;;
     sf) sf ;;
-    *) sed -n 2,12p "$0" ;;
+    *) sed -n 2,17p "$0" ;;
 esac

@@ -11,7 +11,7 @@ connectivity, the e-ink driver) load from `load.sh` at post-fs-data.
 ```
 patches/    the kernel series
 modules/    GPU and connectivity modules, fetched at pinned commits
-tools/      build, backup, one test boot, dev.sh, load.sh, fixup.sh; eink-test/ records every panel transfer through a fixed run and compares two runs
+tools/      build, backup, one test boot, dev.sh, load.sh; eink-test/ records every panel transfer through a fixed run and compares two runs
 hwc/        the display composer (hwcomposer.mt6761.so): SurfaceFlinger's frame into the DRM device
 ```
 
@@ -33,9 +33,9 @@ Under 5.10 the first read after a write can differ; a second read and `sha256sum
 
 `tools/dev.sh` is the fast loop on a phone running the test image (its work tree is the ignored `work/kernel-510`): `build`,
 `load <modules>`, `reload`, `crash` (the last pstore fault), `swap test|stock` (verified), and `up`, which brings
-a fresh 5.10 boot to a working screen (`fixup.sh`, GPU, front light, e-ink, composer). Modules are loaded by hand
-for now; the vendor's `init.project.rc` loads 4.19 ones. `hwc/build.sh <ndk>` then `hwc/deploy.sh` put the
-composer over the vendor's by bind mount.
+a fresh 5.10 boot to a working screen. `install` puts the out-of-tree modules, the composer and `load.sh` in
+`/data/adb/kompakt510`, which `kompakt510.rc` runs at boot. `hwc/build.sh <ndk>` then `hwc/deploy.sh` swap the
+composer on a running phone.
 
 The config is `gki_defconfig`, MediaTek's `k61v1_64_bsp_k510_defconfig`, then `kompakt.config`
 (no LTO, CFI or shadow call stack: they were off for the prebuilt `meink.ko`, which is no longer loaded).
@@ -181,7 +181,7 @@ What each boot stopped at, in order (5 and later were fixed in the tools or the 
 5. SurfaceFlinger needs a composer: the vendor's wants `/dev/mtk_disp_mgr`. `hwc/` replaces it; the GPU
    needs `fhctl` (the frequency-hopping module) before `mtk_gpufreq_mt6761`.
 6. `system_server` crashed in a loop: `PersistentDataBlockService` reads `/dev/block/platform/bootdevice/by-name/frp`,
-   which 5.10 names `11230000.mmc`, with permissions `ueventd` gives by that path (`tools/fixup.sh`).
+   which 5.10 names `11230000.mmc`, with permissions `ueventd` gives by that path (0141).
 
 7. The camera opened but crashed: the vendor userspace (Android 12, built for 4.19) talks to the
    handle-based ION, the 4.19 ISP ioctls, `/dev/mtk_cmdq` with 4.19's job struct and event numbers, and the
@@ -235,8 +235,7 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 - Standby: the kernel sleeps 20 to 50 s at a time with the radios off. With them on it wakes every few seconds, mostly
   for Wi-Fi packets and the modem (0144 names the interrupt). With Wi-Fi calling on, the modem reports signal every
   5 s: QNS asks for reports while idle and the vendor RIL answers with `AT+ECSQ=1`, the same on 4.19.
-- Boot-time policy: `load.sh` loads the out-of-tree modules from `/data`, runs `fixup.sh`, binds the
-  composer; SELinux stays enforcing.
+- Boot-time policy: `load.sh` loads the out-of-tree modules from `/data` and binds the composer; SELinux stays enforcing.
 - Boot: 8 of 10 boots reach post-fs-data at about 22.7 s (4.19: 22.0 s); 2 of 10 lose about 4 s in first stage.
 - Fingerprint works after a boot with no manual step. A match takes 0.2 to 0.8 s (the sensor retries weak images);
   a press of the key it sits in discards a match made just before it, which is Android's rule for such sensors.

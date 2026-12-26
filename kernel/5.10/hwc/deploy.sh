@@ -1,5 +1,5 @@
 #!/bin/bash
-# Put the built composer over the vendor's by bind mount (no /vendor write), open SELinux for this boot, restart.
+# Put the built composer over the vendor's by bind mount (no /vendor write), restart.
 # Overwrites the bound file in place, so after the first time only the restart is needed.
 S=${ADB_SERIAL:-$(adb -d get-serialno)}; SU=/debug_ramdisk/su
 adb -s $S push -q "$(dirname "$0")/hwcomposer.mt6761.so" /data/local/tmp/hwc.stage || exit 1
