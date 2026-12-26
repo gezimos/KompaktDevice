@@ -14,7 +14,7 @@ panel is free, so an early frame costs at most one pass.
  1 file changed, 9 deletions(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 667174af1..98bd87136 100644
+index 08304f8e2..ce10d4bed 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -1175,7 +1175,6 @@ static struct {

@@ -17,7 +17,7 @@ through.
  4 files changed, 11 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
-index 277b34adc..5a3ff1933 100644
+index b712b7450..7377b65d6 100644
 --- a/drivers/gpu/drm/tiny/kompakt-drm.c
 +++ b/drivers/gpu/drm/tiny/kompakt-drm.c
 @@ -33,14 +33,14 @@
@@ -76,7 +76,7 @@ index 915df8ce8..697d5a355 100644
  
  static int __init meink_hal_init(void)
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 1b18e142a..958ce040f 100644
+index ff2a13b1c..14497830f 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -1434,9 +1434,9 @@ static int kd_aod(unsigned int on)
@@ -92,7 +92,7 @@ index 1b18e142a..958ce040f 100644
  static int kd_start(void *spi)
  {
 diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
-index bb0f4a3f5..84fb98d35 100644
+index 3f7d7ef3c..ef0c7c3c6 100644
 --- a/drivers/misc/mudita/eink_loader/loader.c
 +++ b/drivers/misc/mudita/eink_loader/loader.c
 @@ -2277,7 +2277,7 @@ static struct spi_driver panel_ed043wc5_driver =

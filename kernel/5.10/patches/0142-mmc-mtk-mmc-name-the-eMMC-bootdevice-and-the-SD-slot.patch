@@ -12,7 +12,7 @@ keep a pointer to the device's name.
  1 file changed, 9 insertions(+)
 
 diff --git a/drivers/mmc/host/mtk-mmc.c b/drivers/mmc/host/mtk-mmc.c
-index 330a9dd2d..c114af329 100644
+index 330a9dd2d..c8dbb7767 100644
 --- a/drivers/mmc/host/mtk-mmc.c
 +++ b/drivers/mmc/host/mtk-mmc.c
 @@ -3338,6 +3338,15 @@ static int msdc_drv_probe(struct platform_device *pdev)
@@ -25,7 +25,7 @@ index 330a9dd2d..c114af329 100644
 +				    "bootdevice" : "externdevice");
 +		if (ret)
 +			goto host_free;
-+		pdev->name = dev_name(&pdev->dev);	/* the old one is freed */
++		pdev->name = dev_name(&pdev->dev);	/* the interrupt is named after it */
 +	}
 +
  	host->base = devm_platform_ioremap_resource(pdev, 0);

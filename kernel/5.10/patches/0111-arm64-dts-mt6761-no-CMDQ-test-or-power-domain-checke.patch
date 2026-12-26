@@ -12,7 +12,7 @@ the power-domain checker fails system suspend. 4.19 has neither.
  1 file changed, 18 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 5d74b2ee7..b624b6cba 100644
+index f12df61e4..8641a121d 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -1026,10 +1026,6 @@ clkchk {

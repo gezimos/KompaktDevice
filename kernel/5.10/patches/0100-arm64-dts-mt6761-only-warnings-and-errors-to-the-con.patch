@@ -9,7 +9,7 @@ At 921600 baud the UART console otherwise costs about 3 s of boot.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 3768c81cf..9fe0c4f7b 100644
+index c8541503f..2adf6998d 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -430,7 +430,7 @@ disp_wdma0: disp_wdma0@1400e000 {

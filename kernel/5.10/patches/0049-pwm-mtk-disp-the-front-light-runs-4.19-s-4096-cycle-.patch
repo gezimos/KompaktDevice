@@ -9,7 +9,7 @@ Subject: [PATCH] pwm: mtk-disp: the front light runs 4.19's 4096-cycle period
  2 files changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 954dc118b..4e2dc9814 100644
+index 3f2af20da..aa54c998e 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -4288,8 +4288,8 @@ &mtk_leds {

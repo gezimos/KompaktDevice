@@ -51,7 +51,7 @@ index 697d5a355..f3cd4bce9 100644
      while (ret == -ESHUTDOWN && waited < 30000) {
          msleep(20);
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 958ce040f..17661f5fe 100644
+index 14497830f..63a9e77ff 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -43,7 +43,8 @@ MODULE_LICENSE("GPL");

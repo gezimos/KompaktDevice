@@ -8,7 +8,7 @@ Subject: [PATCH] misc: eink_loader: read meink.ko from the ramdisk in recovery
  1 file changed, 6 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 01ecfda2e..84e6cb13e 100644
+index 2dc4acc50..fa73fa30a 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -50,10 +50,12 @@ MODULE_LICENSE("GPL");

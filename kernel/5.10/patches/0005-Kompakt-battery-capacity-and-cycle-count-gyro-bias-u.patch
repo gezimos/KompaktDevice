@@ -18,11 +18,11 @@ Subject: [PATCH] Kompakt: battery capacity and cycle count, gyro bias, usb
  drivers/nfc/nxp-p61/p73.c                     | 1079 +++++++++++++++++
  drivers/nfc/nxp-p61/p73.h                     |   58 +
  drivers/power/supply/mtk_basic_charger.c      |   16 +-
- drivers/power/supply/mtk_battery.c            |   34 +-
+ drivers/power/supply/mtk_battery.c            |   31 +-
  drivers/power/supply/mtk_charger.c            |    4 +
  drivers/power/supply/mtk_charger.h            |    2 +
  drivers/usb/gadget/function/u_serial.c        |    9 +-
- 17 files changed, 3025 insertions(+), 25 deletions(-)
+ 17 files changed, 3021 insertions(+), 26 deletions(-)
  create mode 100755 drivers/nfc/nxp-p61/Makefile
  create mode 100755 drivers/nfc/nxp-p61/common.c
  create mode 100755 drivers/nfc/nxp-p61/common.h
@@ -3152,7 +3152,7 @@ index 436049d06..2f0e6cde2 100644
  
  			chr_err("type-C:%d current:%d\n",
 diff --git a/drivers/power/supply/mtk_battery.c b/drivers/power/supply/mtk_battery.c
-index ccfafa3f8..fbfced0d6 100644
+index ccfafa3f8..f862ffd03 100644
 --- a/drivers/power/supply/mtk_battery.c
 +++ b/drivers/power/supply/mtk_battery.c
 @@ -39,6 +39,14 @@ struct tag_bootmode {
@@ -3211,7 +3211,7 @@ index ccfafa3f8..fbfced0d6 100644
  		break;
  	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
  		/* 1 = META_BOOT, 4 = FACTORY_BOOT 5=ADVMETA_BOOT */
-@@ -437,12 +444,13 @@ static int battery_psy_get_property(struct power_supply *psy,
+@@ -437,13 +444,9 @@ static int battery_psy_get_property(struct power_supply *psy,
  			POWER_SUPPLY_CAPACITY_LEVEL_UNKNOWN)
  			val->intval = 0;
  		else {
@@ -3222,13 +3222,10 @@ index ccfafa3f8..fbfced0d6 100644
 -			q_max_mah =
 -				gm->fg_table_cust_data.fg_profile[
 -				gm->battery_id].q_max / 10;
-+			if (q_max_mah <= 0)
-+				q_max_mah =
-+					gm->fg_table_cust_data.fg_profile[
-+					gm->battery_id].q_max;
- 
+-
  			q_max_uah = q_max_mah * 1000;
  			if (q_max_uah <= 100000) {
+ 				bm_debug("%s q_max_mah:%d q_max_uah:%d\n",
 diff --git a/drivers/power/supply/mtk_charger.c b/drivers/power/supply/mtk_charger.c
 index dc95865d5..5d9eacd46 100644
 --- a/drivers/power/supply/mtk_charger.c

@@ -18,7 +18,7 @@ driver now says what that is; kompakt_wf_a2frames keeps to it too. Unchanged pix
  3 files changed, 58 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 55344248d..667174af1 100644
+index 9cddc7917..08304f8e2 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -2046,6 +2046,13 @@ static u8 *op_picture(int which)
@@ -57,7 +57,7 @@ index 13244b935..7808d5572 100644
      const u8 *(*tone)(void);
      /* the sleep screen: sleep_image was written; paint it again on the sleeping panel
 diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
-index 144f1faa9..7ae00917f 100644
+index be8e9adfb..1fb8b9a8e 100644
 --- a/drivers/misc/mudita/eink_loader/loader.c
 +++ b/drivers/misc/mudita/eink_loader/loader.c
 @@ -1139,6 +1139,7 @@ static BIN_ATTR(sleep_image_stock, S_IRUGO, sleep_image_stock_read, NULL, SLEEPI

@@ -9,7 +9,7 @@ Subject: [PATCH] Kompakt: the headset jack's card is called mt63xx-accdet, as
  1 file changed, 5 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index ce415d82f..ce6906823 100644
+index 3a26fa6e4..4d7d11a41 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -4308,3 +4308,8 @@ &utos {

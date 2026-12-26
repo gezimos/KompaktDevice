@@ -15,10 +15,10 @@ so plain copies replace the writes through module memory aliases.
 ---
  drivers/gpu/drm/tiny/Kconfig                  |   2 +-
  drivers/gpu/drm/tiny/kompakt-drm.c            |  10 +-
- .../misc/mudita/eink_loader/kompakt_eink.c    |   6 -
+ .../misc/mudita/eink_loader/kompakt_eink.c    |   8 +-
  .../misc/mudita/eink_loader/kompakt_eink.h    |   5 +-
- drivers/misc/mudita/eink_loader/loader.c      | 969 +-----------------
- 5 files changed, 63 insertions(+), 929 deletions(-)
+ drivers/misc/mudita/eink_loader/loader.c      | 997 ++----------------
+ 5 files changed, 78 insertions(+), 944 deletions(-)
 
 diff --git a/drivers/gpu/drm/tiny/Kconfig b/drivers/gpu/drm/tiny/Kconfig
 index bf195d4a4..d5c9b697e 100644
@@ -34,7 +34,7 @@ index bf195d4a4..d5c9b697e 100644
  config TINYDRM_REPAPER
  	tristate "DRM support for Pervasive Displays RePaper panels (V231)"
 diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
-index 7e1a4d54b..277b34adc 100644
+index 9ee87e2f1..b712b7450 100644
 --- a/drivers/gpu/drm/tiny/kompakt-drm.c
 +++ b/drivers/gpu/drm/tiny/kompakt-drm.c
 @@ -3,8 +3,8 @@
@@ -61,8 +61,8 @@ index 7e1a4d54b..277b34adc 100644
  {
  	struct kompakt_eink *ke = container_of(pipe, struct kompakt_eink, pipe);
  
--	/* Wake: take meink out of AOD with its power-off held off (mtkfb 0020). */
-+	/* Wake: take the driver out of AOD with its power-off held off (mtkfb 0020). */
+-	/* Wake: take meink out of AOD with its power-off held off. */
++	/* Wake: take the driver out of AOD with its power-off held off. */
  	if (ke->in_aod && eink_aod_func) {
  		if (eink_aod_exit_begin_func)
  			eink_aod_exit_begin_func();
@@ -76,9 +76,18 @@ index 7e1a4d54b..277b34adc 100644
  	if (!ke->fbi)
  		return -ENOMEM;
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index ad70399b8..1b18e142a 100644
+index ad70399b8..ff2a13b1c 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -263,7 +263,7 @@ static const char *kd_group_name(int eff)
+     }
+ }
+ 
+-/* meink's lock on meink_lut_value against the loader's rewrites. */
++/* meink_lut against the loader's rewrites. */
+ static DEFINE_MUTEX(kd_lut_mutex);
+ 
+ /* The panel's sensor, as meink reads it; api mutex held. */
 @@ -1924,11 +1924,6 @@ static const EinkCallbackTable_t kd_table = {
  
  /* ---------------------------------------------------- what the loader uses */
@@ -130,7 +139,7 @@ index ff6bfbeea..c38039a4d 100644
      u8 *(*picture)(int which);
      /* the 8-bit grey transfer (gamma, contrast, brightness) frames go through, 256 entries */
 diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
-index ac15d0f7f..bb0f4a3f5 100644
+index ac15d0f7f..3f7d7ef3c 100644
 --- a/drivers/misc/mudita/eink_loader/loader.c
 +++ b/drivers/misc/mudita/eink_loader/loader.c
 @@ -49,12 +49,6 @@ do {    if (x) break;                                                   \
@@ -278,6 +287,15 @@ index ac15d0f7f..bb0f4a3f5 100644
  }
  
  /*
+@@ -725,7 +648,7 @@ static ssize_t waveform_type_show(struct device *dev,
+ 	return snprintf(buf, PAGE_SIZE, "%s\n", EinkGetWaveformModeName(type));
+ }
+ 
+-/* Kompakt: the waveform last written here; meink switches to A2 itself on every unblank. */
++/* Kompakt: the waveform last written here; the open driver switches to A2 itself on every unblank. */
+ static int kompakt_user_wf = kEinkWaveformInvalid;
+ 
+ static void kompakt_restore_wf(const char *why)
 @@ -1256,14 +1179,12 @@ static ssize_t refresh_time_store(struct device *dev,
  }
  
@@ -950,8 +968,12 @@ index ac15d0f7f..bb0f4a3f5 100644
  static struct delayed_work kompakt_wake_check_work;
  static struct notifier_block kompakt_reboot_nb;
  
-@@ -2697,10 +2213,6 @@ static int eink_spi_probe(struct spi_device *spi)
-     /* meink has just registered its frame hook inside EinkInit; wrap it now. */
+@@ -2694,13 +2210,9 @@ static int eink_spi_probe(struct spi_device *spi)
+     }
+     g_einkData.einkDrv = einkDrv;
+     dev_set_drvdata(&spi->dev, &g_einkData);
+-    /* meink has just registered its frame hook inside EinkInit; wrap it now. */
++    /* The open driver has just registered its frame hook inside EinkInit; wrap it now. */
      kompakt_bayer_thresholds();
      kompakt_hold_init();
 -    if (!kompakt_open()) {
@@ -961,7 +983,49 @@ index ac15d0f7f..bb0f4a3f5 100644
      register_reboot_notifier(&kompakt_reboot_nb);
  
      g_einkData.eink_dbg_kobj = kobject_create_and_add("einkinfo", NULL);
-@@ -2795,7 +2307,6 @@ static void kompakt_eink_repower(void)
+@@ -2721,7 +2233,7 @@ static int eink_spi_probe(struct spi_device *spi)
+ 
+ static int eink_spi_remove(struct spi_device *spi)
+ {
+-    /* Hand meink its own hook back before its deinit unregisters it. */
++    /* Hand the open driver its own hook back before its deinit unregisters it. */
+     unregister_reboot_notifier(&kompakt_reboot_nb);
+     kompakt_hold_exit();
+     cancel_work_sync(&kompakt_wf_wake_work);
+@@ -2761,7 +2273,7 @@ static struct spi_driver panel_ed043wc5_driver =
+ };
+ 
+ /*
+- * Ask meink to power the panel back on after a DOZE wake, where the
++ * Ask the open driver to power the panel back on after a DOZE wake, where the
+  * DISP_ALIVE resume skips it. wakeup() restarts its frame loop; powerOff(drv, 1)
+  * (power on, despite the name) keeps g_powerOn truthful.
+  */
+@@ -2774,7 +2286,7 @@ static void kompakt_eink_repower(void)
+     int wret = -1, pret = -1;
+ 
+     if (cb == NULL || g_einkData.einkDrv == 0) {
+-        pr_info("kompakt-aod: no meink handle to re-arm\n");
++        pr_info("kompakt-aod: no e-ink handle to re-arm\n");
+         return;
+     }
+     if (cb->wakeup)
+@@ -2782,20 +2294,19 @@ static void kompakt_eink_repower(void)
+     if (cb->powerOff)
+         pret = cb->powerOff(g_einkData.einkDrv, 1);
+     g_powerOn = 1;
+-    pr_info("kompakt-aod: meink re-armed, wakeup=%d powerOff(1)=%d\n",
++    pr_info("kompakt-aod: e-ink re-armed, wakeup=%d powerOff(1)=%d\n",
+             wret, pret);
+ }
+ 
+ /*
+  * Kompakt: keep Android's last frame off the sleep screen. Pump frames are
+- * dropped between a notifier before meink's blank notifier and one after it.
++ * dropped between a notifier before the open driver's blank notifier and one after it.
+  * The hook must be wrapped after EinkInit(), which installs it.
+  * See docs/E-inkdriver.md.
+  */
  extern void register_eink_refresh_func(void (*func));
  
  static int (*meink_update)(void *ptr);
@@ -969,6 +1033,37 @@ index ac15d0f7f..bb0f4a3f5 100644
  static atomic_t kompakt_powering_down = ATOMIC_INIT(0);
  static atomic_t kompakt_held;
  /* Set once, at power-off or reboot: nothing paints after the power-off picture. */
+@@ -2804,7 +2315,7 @@ static atomic_t kompakt_final = ATOMIC_INIT(0);
+ extern unsigned long *acquire_screen_buffer(void);
+ extern void release_screen_buffer(void);
+ 
+-/* A frame already inside meink when the flag went up still lands; mtkfb holds this lock across it. */
++/* A frame already inside the open driver when the flag went up still lands; the DRM driver holds this lock across it. */
+ static void kompakt_drain_update(void)
+ {
+     acquire_screen_buffer();
+@@ -2813,17 +2324,17 @@ static void kompakt_drain_update(void)
+ 
+ /* Kompakt: the glass holds an awake screen or the sleep picture, not an AOD. */
+ static atomic_t kompakt_needs_clean = ATOMIC_INIT(1);
+-/* Kompakt: a lock cleared the panel before its AOD and left meink on A2. */
++/* Kompakt: a lock cleared the panel before its AOD and left the open driver on A2. */
+ static atomic_t kompakt_lock_cleared = ATOMIC_INIT(0);
+ 
+-/* Kompakt: a wake whose frames reach meink but never the panel. */
++/* Kompakt: a wake whose frames reach the open driver but never the panel. */
+ static atomic_t kompakt_wake_frames = ATOMIC_INIT(0);
+ static long kompakt_wake_refreshes;
+ 
+ /*
+- * Kompakt: a mode write paints nothing, since mtkfb sends a frame only when the picture
++ * Kompakt: a mode write paints nothing, since the DRM driver sends a frame only when the picture
+  * changes. Each frame notes the settings asked for when it was handed over. 150 ms after
+- * the last mode write, and 400 ms after an unblank (not sooner: mtkfb's capture is the
++ * the last mode write, and 400 ms after an unblank (not sooner: the DRM driver's last frame is the
+  * one from before the sleep until Android presents), the frame goes through again when
+  * it was drawn before the last change, when the driver says the glass is blank or in
+  * another waveform than asked, or when a wake that needs a frame got none.
 @@ -2857,8 +2368,7 @@ static void kompakt_redraw_check(struct work_struct *w)
      if (atomic_read(&kompakt_asleep) || atomic_read(&kompakt_hold) || eink_auto_state() ||
          READ_ONCE(kompakt_clean_next) >= 0)
@@ -991,7 +1086,7 @@ index ac15d0f7f..bb0f4a3f5 100644
      WRITE_ONCE(kompakt_wake_need, need);
      WRITE_ONCE(kompakt_sig_now, kompakt_mode_sig());
      kompakt_stale_tries = 0;
-@@ -2987,110 +2495,9 @@ static void kompakt_wake_check(struct work_struct *w)
+@@ -2987,130 +2495,21 @@ static void kompakt_wake_check(struct work_struct *w)
      pr_err("kompakt-eink: wake drew nothing (%d frames, %ld refreshes)\n", frames, now);
  }
  
@@ -1102,7 +1197,11 @@ index ac15d0f7f..bb0f4a3f5 100644
      int ret;
  
      if (atomic_read(&kompakt_powering_down) || atomic_read(&kompakt_final) ||
-@@ -3101,16 +2508,8 @@ static int kompakt_update(void *ptr)
+         atomic_read(&kompakt_hold)) {
+-        /* Force the next capture to differ; under mtkfb's screen_buf_lock. */
++        /* Force the next frame to differ; under the DRM driver's screen_lock. */
+         ((u8 *)ptr)[0] ^= 0x01;
+         pr_info_ratelimited("kompakt-sleepimg: frame %d held off the sleep screen\n",
                              atomic_inc_return(&kompakt_held));
          return 0;
      }
@@ -1428,7 +1527,7 @@ index ac15d0f7f..bb0f4a3f5 100644
  }
  
  static void kompakt_hold_exit(void)
-@@ -3546,14 +2694,8 @@ static void kompakt_hold_exit(void)
+@@ -3546,20 +2694,14 @@ static void kompakt_hold_exit(void)
      }
      register_eink_refresh_func(meink_update);
      kompakt_drain_update();
@@ -1443,6 +1542,13 @@ index ac15d0f7f..bb0f4a3f5 100644
      meink_update = NULL;
  }
  
+ /*
+  * Kompakt: paint the power-off picture last, from the reboot notifier, and
+- * drop every pump frame after it. meink's power_off only queues the frame,
++ * drop every pump frame after it. The open driver's power_off only queues the frame,
+  * so wait before the power goes.
+  */
+ static int kompakt_reboot_notify(struct notifier_block *nb, unsigned long code,
 @@ -3583,6 +2725,7 @@ static struct notifier_block kompakt_reboot_nb = {
  
  static int __init eink_loader_init(void)

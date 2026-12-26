@@ -11,7 +11,7 @@ MT6768 declares the same RGU; no driver requests it.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 9fe0c4f7b..f71512a54 100644
+index 2adf6998d..fb2f433f0 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -974,7 +974,7 @@ toprgu: toprgu@10007000 {

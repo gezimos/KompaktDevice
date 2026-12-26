@@ -4,8 +4,10 @@ Date: Mon, 21 Dec 2026 09:45:05 -0800
 Subject: [PATCH] Kompakt: i2c5 for the MT6370 as on 4.19: 3.4 MHz, hs_only,
  push-pull
 
-The bus has no pull-ups: open drain could never raise the lines and every
-transfer timed out.
+The MT6370 answers at 3.4 MHz only in the plain F/S protocol. 4.19's i2c5
+has hs_only, so its driver sends no high-speed master code. The shipping
+overlay sets the 3.4 MHz and push-pull but not hs_only, and every transfer
+timed out. The base dtb now carries all three, as 4.19's.
 ---
  arch/arm64/boot/dts/mediatek/mt6370.dtsi | 5 ++++-
  1 file changed, 4 insertions(+), 1 deletion(-)

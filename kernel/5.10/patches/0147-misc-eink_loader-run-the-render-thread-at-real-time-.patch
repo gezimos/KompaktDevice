@@ -23,7 +23,7 @@ not raise the CPU frequency beyond what its load needs.
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 672706f67..a3c8b95d8 100644
+index ab16b2b11..2a6ff065c 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -1600,6 +1600,7 @@ static int kd_start(void *spi)

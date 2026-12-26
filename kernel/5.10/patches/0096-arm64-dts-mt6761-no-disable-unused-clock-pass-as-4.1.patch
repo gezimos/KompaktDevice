@@ -10,7 +10,7 @@ spi0), which stalls the TEE once the clock drivers are built in.
  1 file changed, 4 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 4e2dc9814..53dbdfc1c 100644
+index aa54c998e..e49df35a3 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -4253,16 +4253,12 @@ sspm_rts_header:sspm-rts-header {

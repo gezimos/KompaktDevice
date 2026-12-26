@@ -10,7 +10,7 @@ once the clock drivers are built in and switch off unused clocks.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 53dbdfc1c..3768c81cf 100644
+index e49df35a3..c8541503f 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -430,7 +430,7 @@ disp_wdma0: disp_wdma0@1400e000 {

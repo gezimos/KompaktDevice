@@ -26,7 +26,7 @@ index d5c9b697e..69bee7781 100644
  	  Framebuffer for the Kompakt's e-ink panel, drawn by kompakt_eink.
  
 diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
-index 5a3ff1933..a89a7a4cd 100644
+index 7377b65d6..3ace327c0 100644
 --- a/drivers/gpu/drm/tiny/kompakt-drm.c
 +++ b/drivers/gpu/drm/tiny/kompakt-drm.c
 @@ -7,7 +7,6 @@

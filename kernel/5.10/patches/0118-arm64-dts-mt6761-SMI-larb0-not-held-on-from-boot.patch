@@ -12,7 +12,7 @@ stayed on and blocked SODI3 and deep idle.
  1 file changed, 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index b624b6cba..0ee2ad9b1 100644
+index 8641a121d..f4110c9e9 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -3201,7 +3201,6 @@ smi_larb0: smi_larb0@14003000 {

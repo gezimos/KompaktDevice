@@ -9,10 +9,10 @@ The vendor fuelgauged speaks the 4.19 protocol and never answers the 5.10 driver
  1 file changed, 4 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/power/supply/mtk_battery.c b/drivers/power/supply/mtk_battery.c
-index fbfced0d6..2785f4ccc 100644
+index f862ffd03..04fab7f42 100644
 --- a/drivers/power/supply/mtk_battery.c
 +++ b/drivers/power/supply/mtk_battery.c
-@@ -3603,13 +3603,10 @@ int battery_init(struct platform_device *pdev)
+@@ -3598,13 +3598,10 @@ int battery_init(struct platform_device *pdev)
  	b_recovery_mode = is_recovery_mode();
  	gm->is_probe_done = true;
  

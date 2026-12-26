@@ -13,8 +13,8 @@ Subject: [PATCH] Kompakt: the 4.19 JPEG encoder interface the vendor camera
  .../misc/mediatek/jpeg/enc/jpeg_drv_common.h  | 195 +++++
  drivers/misc/mediatek/jpeg/enc/jpeg_drv_enc.c | 547 +++++++++++++
  drivers/misc/mediatek/jpeg/enc/jpeg_drv_reg.h | 183 +++++
- drivers/misc/mediatek/jpeg/enc/jpeg_enc_drv.c | 257 ++++++
- 9 files changed, 1927 insertions(+), 1 deletion(-)
+ drivers/misc/mediatek/jpeg/enc/jpeg_enc_drv.c | 261 +++++++
+ 9 files changed, 1931 insertions(+), 1 deletion(-)
  create mode 100644 drivers/misc/mediatek/jpeg/enc/Makefile
  create mode 100644 drivers/misc/mediatek/jpeg/enc/jpeg_drv.h
  create mode 100644 drivers/misc/mediatek/jpeg/enc/jpeg_drv_common.h
@@ -1753,10 +1753,10 @@ index 000000000..88c634f18
 +#endif				/* / __MT6589_JPEG_REG_H__ */
 diff --git a/drivers/misc/mediatek/jpeg/enc/jpeg_enc_drv.c b/drivers/misc/mediatek/jpeg/enc/jpeg_enc_drv.c
 new file mode 100644
-index 000000000..eabd672d4
+index 000000000..7cdc56c34
 --- /dev/null
 +++ b/drivers/misc/mediatek/jpeg/enc/jpeg_enc_drv.c
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,261 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Kompakt: the 4.19 JPEG encoder interface (/proc/mtk_jpeg) that the vendor camera
@@ -1968,8 +1968,12 @@ index 000000000..eabd672d4
 +	larb_np = of_parse_phandle(np, "mediatek,larb", 0);
 +	larb = larb_np ? of_find_device_by_node(larb_np) : NULL;
 +	of_node_put(larb_np);
-+	if (!larb || !platform_get_drvdata(larb))
++	if (!larb)
 +		return -EPROBE_DEFER;
++	if (!platform_get_drvdata(larb)) {
++		put_device(&larb->dev);
++		return -EPROBE_DEFER;
++	}
 +	enc_larb = &larb->dev;
 +
 +	enc_base = devm_platform_ioremap_resource(pdev, 0);

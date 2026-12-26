@@ -10,7 +10,7 @@ arm,sec-rng, as MT6765 and MT6768 have it.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index f71512a54..5d74b2ee7 100644
+index fb2f433f0..f12df61e4 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -1548,7 +1548,7 @@ devapc@10207000 {

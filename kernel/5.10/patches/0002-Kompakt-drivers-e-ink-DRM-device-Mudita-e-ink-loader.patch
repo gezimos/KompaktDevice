@@ -7,7 +7,7 @@ Subject: [PATCH] Kompakt drivers: e-ink DRM device, Mudita e-ink loader,
 ---
  drivers/gpu/drm/tiny/Kconfig                  |    9 +
  drivers/gpu/drm/tiny/Makefile                 |    1 +
- drivers/gpu/drm/tiny/kompakt-drm.c            |  395 +++
+ drivers/gpu/drm/tiny/kompakt-drm.c            |  397 +++
  drivers/input/fingerprint/Makefile            |    3 +-
  drivers/input/fingerprint/fpsensor/Kconfig    |    8 +
  drivers/input/fingerprint/fpsensor/Makefile   |   18 +
@@ -59,7 +59,7 @@ Subject: [PATCH] Kompakt drivers: e-ink DRM device, Mudita e-ink loader,
  drivers/misc/mudita/eink_loader/loader.c      | 2648 +++++++++++++++++
  drivers/misc/mudita/eink_types.h              |  215 ++
  include/linux/fb.h                            |    2 +
- 54 files changed, 17389 insertions(+), 2 deletions(-)
+ 54 files changed, 17391 insertions(+), 2 deletions(-)
  create mode 100644 drivers/gpu/drm/tiny/kompakt-drm.c
  create mode 100755 drivers/input/fingerprint/fpsensor/Kconfig
  create mode 100755 drivers/input/fingerprint/fpsensor/Makefile
@@ -137,10 +137,10 @@ index 6ae4e9e5a..73554a7be 100644
 +obj-$(CONFIG_DRM_KOMPAKT_EINK)		+= kompakt-drm.o
 diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
 new file mode 100644
-index 000000000..7e1a4d54b
+index 000000000..9ee87e2f1
 --- /dev/null
 +++ b/drivers/gpu/drm/tiny/kompakt-drm.c
-@@ -0,0 +1,395 @@
+@@ -0,0 +1,397 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Mudita Kompakt e-ink: a DRM device in place of mtkfb's e-ink hooks.
@@ -233,7 +233,7 @@ index 000000000..7e1a4d54b
 +static struct kompakt_eink *the_eink;
 +static DEFINE_MUTEX(screen_lock);	/* frame, last, inv */
 +
-+/* Recovery and fastbootd are drawn black on white (kernel patch 0023). */
++/* Recovery and fastbootd are drawn black on white. */
 +static bool kompakt_invert;
 +module_param(kompakt_invert, bool, 0644);
 +
@@ -316,7 +316,7 @@ index 000000000..7e1a4d54b
 +{
 +	struct kompakt_eink *ke = container_of(pipe, struct kompakt_eink, pipe);
 +
-+	/* Wake: take meink out of AOD with its power-off held off (mtkfb 0020). */
++	/* Wake: take meink out of AOD with its power-off held off. */
 +	if (ke->in_aod && eink_aod_func) {
 +		if (eink_aod_exit_begin_func)
 +			eink_aod_exit_begin_func();
@@ -501,8 +501,10 @@ index 000000000..7e1a4d54b
 +	the_eink = ke;
 +
 +	ret = drm_dev_register(drm, 0);
-+	if (ret)
++	if (ret) {
++		the_eink = NULL;
 +		return ret;
++	}
 +	platform_set_drvdata(pdev, drm);
 +	device_create_file(dev, &dev_attr_doze);
 +	return 0;

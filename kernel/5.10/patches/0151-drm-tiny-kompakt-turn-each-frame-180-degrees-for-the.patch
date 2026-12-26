@@ -17,7 +17,7 @@ that sets the opaque fourth byte. The composer copies straight.
  1 file changed, 11 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
-index 6eda5be23..e562413e4 100644
+index 74f7e2c2e..f80bd2a33 100644
 --- a/drivers/gpu/drm/tiny/kompakt-drm.c
 +++ b/drivers/gpu/drm/tiny/kompakt-drm.c
 @@ -224,6 +224,7 @@ static void kompakt_eink_update(struct drm_simple_display_pipe *pipe,

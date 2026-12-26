@@ -21,7 +21,7 @@ yet" is no longer -1, which is now a temperature.
  1 file changed, 17 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index a3c8b95d8..73119d0cb 100644
+index 2a6ff065c..242b5cbac 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -200,7 +200,7 @@ static struct {
@@ -34,7 +34,7 @@ index a3c8b95d8..73119d0cb 100644
      unsigned long a2_read;              /* jiffies of the last sensor read for it */
      int a2_warm_n, a2_warm_min;         /* warmer readings in a row, the coldest of them */
 @@ -273,16 +273,21 @@ static const char *kd_group_name(int eff)
- /* meink's lock on meink_lut_value against the loader's rewrites. */
+ /* meink_lut against the loader's rewrites. */
  static DEFINE_MUTEX(kd_lut_mutex);
  
 -/* The panel's sensor, as meink reads it; api mutex held. */

@@ -92,7 +92,7 @@ index 8a7ff17b8..8dca62c08 100644
  {
      unsigned int timeout_ms = 10000; /* 10 second timeout */
 diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
-index 84e6cb13e..672706f67 100644
+index fa73fa30a..ab16b2b11 100644
 --- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
 +++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
 @@ -870,7 +870,10 @@ static void kd_a2_recheck(void)
