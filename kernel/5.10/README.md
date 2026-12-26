@@ -231,8 +231,8 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 ## Open
 
 - Recovery boots and draws upright in black on white, with this build's e-ink modules from the ramdisk (0143, 0150, 0151).
-- Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
-  but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
+- Video recording: 1080p ran at 29 fps on a settled phone, and at 23 fps on the current build within two minutes of the
+  first unlock, under heavy load. The current build is not yet measured settled.
 - Standby: the kernel sleeps 20 to 50 s at a time with the radios off. With them on it wakes every few seconds, mostly
   for Wi-Fi packets and the modem (0145 names the interrupt). With Wi-Fi calling on, the modem reports signal every
   5 s: QNS asks for reports while idle and the vendor RIL answers with `AT+ECSQ=1`, the same on 4.19.
@@ -253,7 +253,6 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 - Known warnings at boot: `/proc/mtk_usb` is created by both the PHY and MUSB drivers; `MAINAF` registers twice
   (a static device and the DT node). Both are MediaTek's and were there before.
 - EEM is tested under load at every step and across fast frequency changes, not yet through suspend.
-- Video recording is untested since the interconnect is built in.
 - The boot logo stays about 8 s after the boot animation starts: SurfaceFlinger's RenderEngine is busy until its first
   frame, most likely priming its shader cache.
 - Idle: SODI is entered now that unused clocks go off at boot; SODI3 too, with the cable out; deep idle is not.
