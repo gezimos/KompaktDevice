@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 04:41:39 -0800
+Subject: [PATCH] Kompakt: the front light runs its full range and AAL leaves
+ it alone
+
+---
+ .../drm/mediatek/mediatek_v2/mtk_disp_aal.c    |  1 -
+ drivers/leds/leds-mtk.c                        | 18 ------------------
+ 2 files changed, 19 deletions(-)
+
+diff --git a/drivers/gpu/drm/mediatek/mediatek_v2/mtk_disp_aal.c b/drivers/gpu/drm/mediatek/mediatek_v2/mtk_disp_aal.c
+index 36ee706db..b9ff4f9d3 100644
+--- a/drivers/gpu/drm/mediatek/mediatek_v2/mtk_disp_aal.c
++++ b/drivers/gpu/drm/mediatek/mediatek_v2/mtk_disp_aal.c
+@@ -557,7 +557,6 @@ int led_brightness_changed_event_to_aal(struct notifier_block *nb, unsigned long
+ 
+ 		AALAPI_LOG("brightness changed: %d(%d)\n",
+ 			trans_level, led_conf->cdev.brightness);
+-		led_conf->aal_enable = 1;
+ 		break;
+ 	case LED_STATUS_SHUTDOWN:
+ 		if (m_new_pq_persist_property[DISP_PQ_GAMMA_SILKY_BRIGHTNESS])
+diff --git a/drivers/leds/leds-mtk.c b/drivers/leds/leds-mtk.c
+index d814039d1..5ca19d67e 100644
+--- a/drivers/leds/leds-mtk.c
++++ b/drivers/leds/leds-mtk.c
+@@ -247,23 +247,9 @@ static int brightness_maptolevel(struct led_conf_info *led_conf, int brightness)
+ static int mtk_set_hw_brightness(struct mt_led_data *led_dat,
+ 				int brightness)
+ {
+-	int brightness_flag;
+-	brightness_flag = brightness;
+-
+ 	pr_debug("set hw brightness: %d -> %d", led_dat->hw_brightness, brightness);
+ 
+ 	//brightness = min(brightness, led_dat->conf.limit_hw_brightness);
+-	
+-	//msx
+-	printk("mtk_set_hw_brightness brightness value 111111 is %d\n",brightness);	
+-	
+-	brightness = min(brightness, 80);
+-	
+-	if(brightness_flag==2)
+-		brightness = 0;
+-		
+-	printk("mtk_set_hw_brightness brightness value 222222 is %d\n",brightness);
+-	//end
+ 
+ 	if (brightness == led_dat->hw_brightness)
+ 		return 0;
+@@ -407,8 +393,6 @@ int mt_leds_parse_dt(struct mt_led_data *mdev, struct fwnode_handle *fwnode)
+ 			mdev->conf.cdev.max_brightness = 255;
+ 	}
+ 
+-	mdev->conf.cdev.max_brightness = 80;
+-
+ 	ret = fwnode_property_read_u32(fwnode,
+ 		"max-hw-brightness", &(mdev->conf.max_hw_brightness));
+ 	if (ret) {
+@@ -416,8 +400,6 @@ int mt_leds_parse_dt(struct mt_led_data *mdev, struct fwnode_handle *fwnode)
+ 		mdev->conf.max_hw_brightness = 1023;
+ 	}
+ 
+-	mdev->conf.max_hw_brightness = 80;
+-
+ 	ret = fwnode_property_read_u32(fwnode,
+ 		"led_mode", &(mdev->conf.mode));
+ 	if (ret) {

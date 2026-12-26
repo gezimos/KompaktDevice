@@ -7,12 +7,12 @@ Subject: [PATCH] Kompakt: notification LED nodes, front light square law, warm
 ---
  arch/arm64/boot/dts/mediatek/Kompakt.dts |   5 +-
  drivers/leds/flash/leds-mt6370-flash.c   |  65 +++++-
- drivers/leds/leds-mtk-pwm.c              |  28 ++-
+ drivers/leds/leds-mtk-pwm.c              |  22 +-
  drivers/leds/rgb/leds-mt6370-rgb.c       | 254 ++++++++++++++++++++++-
- 4 files changed, 343 insertions(+), 9 deletions(-)
+ 4 files changed, 337 insertions(+), 9 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
-index 77d34b2a6..11c7d1780 100644
+index 77d34b2a6..c22398b4e 100644
 --- a/arch/arm64/boot/dts/mediatek/Kompakt.dts
 +++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
 @@ -32,8 +32,11 @@ &mtk_leds {
@@ -24,7 +24,7 @@ index 77d34b2a6..11c7d1780 100644
 +		pwms = <&disp_pwm 0 157538>;
  		pwm-names = "lcd-backlight";
 +		max-hw-brightness = <255>;
-+		kompakt,square-law-duty = <2040>;
++		kompakt,max-duty = <2040>;	/* of 4096 at level 255, stock's top */
  		pwm_config = <0 3 0 0 0>;
  	};
  };
@@ -141,18 +141,18 @@ index 762b008f5..14f303767 100644
  	.probe = mt6370_led_probe,
  };
 diff --git a/drivers/leds/leds-mtk-pwm.c b/drivers/leds/leds-mtk-pwm.c
-index 7e7167453..96565a9c3 100644
+index 7e7167453..0bc3e2e61 100644
 --- a/drivers/leds/leds-mtk-pwm.c
 +++ b/drivers/leds/leds-mtk-pwm.c
 @@ -28,6 +28,7 @@ struct led_pwm_data {
  	struct pwm_device	*pwm;
  	struct pwm_state	pwmstate;
  	unsigned int		active_low;
-+	u32			square_duty;
++	u32			max_duty;
  };
  
  struct mt_leds_pwm {
-@@ -51,11 +52,26 @@ static int led_pwm_set(struct mt_led_data *mdev,
+@@ -51,11 +52,21 @@ static int led_pwm_set(struct mt_led_data *mdev,
  	unsigned int max = mdev->conf.max_hw_brightness;
  	unsigned long long duty = led_dat->pwmstate.period;
  	printk("%s enter\n", __func__);
@@ -161,17 +161,12 @@ index 7e7167453..96565a9c3 100644
 -	duty = duty / 4;
 -	printk("%s duty 111 = %d\n", __func__, duty);
 -	do_div(duty, max);
-+	if (led_dat->square_duty) {
-+		/*
-+		 * Kompakt: a front light needs its steps at the dim end. The duty
-+		 * follows the square of the level, to square_duty of 4096 at the top.
-+		 */
-+		u64 fine = DIV_ROUND_CLOSEST_ULL((u64)brightness * brightness *
-+						 led_dat->square_duty,
-+						 (u64)max * max);
++	if (led_dat->max_duty) {
++		/* Kompakt: 4.19's square law, max_duty of 4096 at the top level and at least 1 */
++		u64 b = clamp(brightness, 0, (int)max);
++		u64 fine = b ? max_t(u64, 1, DIV_ROUND_CLOSEST_ULL(b * b * led_dat->max_duty,
++								     (u64)max * max)) : 0;
 +
-+		if (brightness)
-+			fine = max_t(u64, fine, 1);
 +		duty *= fine;
 +		do_div(duty, 4096);
 +	} else {
@@ -184,12 +179,11 @@ index 7e7167453..96565a9c3 100644
  
  	if (led_dat->active_low)
  		duty = led_dat->pwmstate.period - duty;
-@@ -83,6 +99,8 @@ static int led_pwm_add(struct device *dev, struct mt_leds_pwm *priv,
+@@ -83,6 +94,7 @@ static int led_pwm_add(struct device *dev, struct mt_leds_pwm *priv,
  	}
  
  	pwm_init_state(led_dat->pwm, &led_dat->pwmstate);
-+	fwnode_property_read_u32(fwnode, "kompakt,square-law-duty",
-+				 &led_dat->square_duty);
++	fwnode_property_read_u32(fwnode, "kompakt,max-duty", &led_dat->max_duty);
  
  	ret = mt_leds_classdev_register(dev, &led_dat->m_led);
  	if (ret < 0) {

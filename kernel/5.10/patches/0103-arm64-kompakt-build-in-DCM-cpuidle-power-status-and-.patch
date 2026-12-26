@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:48:33 -0800
+Subject: [PATCH] arm64: kompakt: build in DCM, cpuidle, power status and the
+ PMIC efuse, as 4.19
+
+---
+ arch/arm64/configs/kompakt.config | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+index 29dcc7697..4b66550c4 100644
+--- a/arch/arm64/configs/kompakt.config
++++ b/arch/arm64/configs/kompakt.config
+@@ -135,3 +135,12 @@ CONFIG_LEDS_MTK=y
+ CONFIG_MTK_FLASHLIGHT=y
+ CONFIG_PWM_MTK_DISP=y
+ CONFIG_V4L2_FLASH_LED_CLASS=y
++
++# Built in, as 4.19: DCM, cpuidle, power status, PMIC efuse
++CONFIG_MEDIATEK_CPUIDLE=y
++CONFIG_MT635X_EFUSE=y
++CONFIG_MTK_COMBO=y
++CONFIG_MTK_DCM_COMMON=y
++CONFIG_MTK_DCM_MT6761=y
++CONFIG_MTK_POWER_GS_LEGACY=y
++CONFIG_MTK_SUBPMIC_MISC=y

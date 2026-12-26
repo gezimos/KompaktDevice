@@ -4,18 +4,18 @@ Date: Fri, 18 Dec 2026 15:23:10 -0800
 Subject: [PATCH] Kompakt: config without LTO, CFI and shadow call stack
 
 ---
- arch/arm64/configs/kompakt.config | 21 ++++++++++++++++++---
- 1 file changed, 18 insertions(+), 3 deletions(-)
+ arch/arm64/configs/kompakt.config | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
-index d80af2bd7..89d80156e 100644
+index a344a4243..c4dfed47e 100644
 --- a/arch/arm64/configs/kompakt.config
 +++ b/arch/arm64/configs/kompakt.config
-@@ -1,14 +1,29 @@
+@@ -1,5 +1,10 @@
 -# Kompakt, on top of gki_defconfig and k61v1_64_bsp_k510_defconfig:
 -#   make gki_defconfig k61v1_64_bsp_k510_defconfig kompakt.config
 +# Kompakt, merged over gki_defconfig and k61v1_64_bsp_k510_defconfig (see kernel/5.10/README.md).
-+# Mudita's prebuilt meink.ko and the 4.19 loaders were compiled without these:
++# As 4.19: no LTO, CFI or shadow call stack
 +# CONFIG_LTO_CLANG_FULL is not set
 +CONFIG_LTO_NONE=y
 +# CONFIG_CFI_CLANG is not set
@@ -24,12 +24,7 @@ index d80af2bd7..89d80156e 100644
  CONFIG_LOCALVERSION="-android12-9-kompakt"
  CONFIG_TOUCHSCREEN_MTK_TOUCH=""
  CONFIG_TOUCHSCREEN_FT5446U=y
- CONFIG_MTK_FINGERPRINT_SUPPORT=y
- CONFIG_DRM_KOMPAKT_EINK=y
--CONFIG_DRM_FBDEV_EMULATION=y
- CONFIG_MUDITA_EINK=m
- CONFIG_PANEL_EINK_ED043WC5=y
- CONFIG_MUDITA_EINK_TCORR=11
+@@ -11,3 +16,14 @@ CONFIG_MUDITA_EINK_TCORR=11
  CONFIG_MUDITA_BATTERY_MONITOR=y
  CONFIG_LEDS_TRIGGER_TIMER=y
  CONFIG_LEDS_MT6370_RGB=m

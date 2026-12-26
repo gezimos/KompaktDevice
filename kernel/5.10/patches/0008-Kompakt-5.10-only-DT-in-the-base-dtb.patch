@@ -13,7 +13,7 @@ without which the 5.10 Microtrust driver leaves the TEE down.
  2 files changed, 31 insertions(+), 32 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
-index cb1c5effb..d83ecc8e6 100644
+index 858896949..d83ecc8e6 100644
 --- a/arch/arm64/boot/dts/mediatek/Kompakt.dts
 +++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
 @@ -28,19 +28,6 @@ &chosen {
@@ -28,7 +28,7 @@ index cb1c5effb..d83ecc8e6 100644
 -		pwms = <&disp_pwm 0 157538>;
 -		pwm-names = "lcd-backlight";
 -		max-hw-brightness = <255>;
--		kompakt,square-law-duty = <2040>;
+-		kompakt,max-duty = <2040>;	/* of 4096 at level 255, stock's top */
 -		pwm_config = <0 3 0 0 0>;
 -	};
 -};
@@ -110,7 +110,7 @@ index cb1c5effb..d83ecc8e6 100644
  &charger {
  	wireless-gpios = <&pio 4 GPIO_ACTIVE_LOW>;
 diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
-index 10d4998d5..187192459 100644
+index 10d4998d5..6fec931bd 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6761.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
 @@ -4268,3 +4268,34 @@ &mtk_charger_type {
@@ -127,7 +127,7 @@ index 10d4998d5..187192459 100644
 +		pwms = <&disp_pwm 0 157538>;
 +		pwm-names = "lcd-backlight";
 +		max-hw-brightness = <255>;
-+		kompakt,square-law-duty = <2040>;
++		kompakt,max-duty = <2040>;	/* of 4096 at level 255, stock's top */
 +		pwm_config = <0 3 0 0 0>;
 +	};
 +};

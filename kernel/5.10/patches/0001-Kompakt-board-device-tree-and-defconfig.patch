@@ -9,13 +9,13 @@ Subject: [PATCH] Kompakt board: device tree and defconfig
  arch/arm64/boot/dts/mediatek/Makefile         |   2 +
  .../bat_setting/mt6761_battery_prop.dtsi      |   2 +-
  .../boot/dts/mediatek/cust_mt6761_camera.dtsi |  16 +-
- .../boot/dts/mediatek/cust_mt6761_msdc.dtsi   |   2 +-
+ .../boot/dts/mediatek/cust_mt6761_msdc.dtsi   |   4 +-
  .../mediatek/cust_mt6761_touch_720x1280.dtsi  |  53 +-
  arch/arm64/boot/dts/mediatek/mt6357.dtsi      |  17 +
  arch/arm64/boot/dts/mediatek/mt6370.dtsi      |  54 +-
  arch/arm64/boot/dts/mediatek/mt6761.dts       |  56 +-
- arch/arm64/configs/kompakt.config             |  14 +
- 11 files changed, 1128 insertions(+), 70 deletions(-)
+ arch/arm64/configs/kompakt.config             |  13 +
+ 11 files changed, 1128 insertions(+), 71 deletions(-)
  create mode 100644 arch/arm64/boot/dts/Kompakt/cust.dtsi
  create mode 100644 arch/arm64/boot/dts/mediatek/Kompakt.dts
  create mode 100644 arch/arm64/configs/kompakt.config
@@ -1100,7 +1100,7 @@ index d13b1346b..e441ea862 100644
  	cam1_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
  	cam2_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
 diff --git a/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi b/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi
-index c166304be..cbca17322 100644
+index c166304be..93a0181d1 100644
 --- a/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi
 +++ b/arch/arm64/boot/dts/mediatek/cust_mt6761_msdc.dtsi
 @@ -289,7 +289,7 @@ &mmc1 {
@@ -1112,6 +1112,15 @@ index c166304be..cbca17322 100644
  	vmmc-supply = <&mt_pmic_vmch_ldo_reg>;
  	vqmmc-supply = <&mt_pmic_vmc_ldo_reg>;
  	no-mmc;
+@@ -317,7 +317,7 @@ pins_clk {
+ 			input-enable;
+ 		};
+ 		pins_insert {
+-			pinmux = <PINMUX_GPIO1__FUNC_GPIO1>;
++			pinmux = <PINMUX_GPIO3__FUNC_GPIO3>;
+ 			bias-pull-up;
+ 			input-schmitt-enable = <1>;
+ 			input-enable;
 diff --git a/arch/arm64/boot/dts/mediatek/cust_mt6761_touch_720x1280.dtsi b/arch/arm64/boot/dts/mediatek/cust_mt6761_touch_720x1280.dtsi
 index 479af2d9c..d631c5bac 100644
 --- a/arch/arm64/boot/dts/mediatek/cust_mt6761_touch_720x1280.dtsi
@@ -1468,10 +1477,10 @@ index a05ec58b3..588840f86 100644
  		enable_fast_charging_indicator;
 diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
 new file mode 100644
-index 000000000..d80af2bd7
+index 000000000..a344a4243
 --- /dev/null
 +++ b/arch/arm64/configs/kompakt.config
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,13 @@
 +# Kompakt, on top of gki_defconfig and k61v1_64_bsp_k510_defconfig:
 +#   make gki_defconfig k61v1_64_bsp_k510_defconfig kompakt.config
 +CONFIG_LOCALVERSION="-android12-9-kompakt"
@@ -1479,7 +1488,6 @@ index 000000000..d80af2bd7
 +CONFIG_TOUCHSCREEN_FT5446U=y
 +CONFIG_MTK_FINGERPRINT_SUPPORT=y
 +CONFIG_DRM_KOMPAKT_EINK=y
-+CONFIG_DRM_FBDEV_EMULATION=y
 +CONFIG_MUDITA_EINK=m
 +CONFIG_PANEL_EINK_ED043WC5=y
 +CONFIG_MUDITA_EINK_TCORR=11

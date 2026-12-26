@@ -61,106 +61,107 @@ Rabbit R1 (same base) and merged into the 5.10 files; only the files named here 
 | patch | what |
 |---|---|
 | 0001 | board: `Kompakt.dts`, `Kompakt/cust.dtsi` from the shipping dtbo, Mudita's SoC, PMIC, SD, camera and touch DT, the DSI panel off, EMI ranks LK does not write, `kompakt.config` |
-| 0002 | `drm/tiny/kompakt-drm.c` (renamed in 0012), a DRM device with mtkfb's e-ink exports, blank events and a `doze` node for the always-on display; Mudita's e-ink loader, battery monitor, Offline+ switch, touch, fingerprint |
-| 0003 | notification LED, front light, warm and white flash |
+| 0002 | `drm/tiny/kompakt-drm.c`, a DRM device with mtkfb's e-ink exports, blank events and a `doze` node for the always-on display; Mudita's e-ink loader, battery monitor, Offline+ switch, touch, fingerprint |
+| 0003 | notification LED, front light on 4.19's square law (`kompakt,max-duty`), warm and white flash |
 | 0004 | gc08a3 and ov8856 cameras, EEPROM, camera power gate |
 | 0005 | battery capacity and cycles, gyro bias, USB serial, NXP eSE; Mudita's charger edits (1.5 A on a Qi pad, GPIO4) |
 | 0006 | config: no LTO, CFI, shadow call stack or FPSGO, the system dma-heap built in |
 | 0007 | SPI polarity through `sysirq` as on 4.19: the 5.10 DT has every SPI level high, and neither the preloader, ATF nor LK sets the polarity |
 | 0008 | 5.10-only DT in `mt6761.dts`: LK applies the dtbo to its own 4.19 dtb too; `microtrust,real-drv`, without which the Microtrust driver leaves the TEE down |
-| 0009 | USB device only (`dr_mode = "peripheral"`) until the MT6370 Type-C chain was ported; undone by 0061 |
-| 0010 | no `dummy_udc`, which Android could bind adb to |
-| 0011 | the open e-ink driver (`kompakt_eink.ko`) and loader as KompaktDevice 1.4's patches 0020–0079 leave them, on 5.10 |
-| 0012 | the DRM file is `kompakt-drm.c`: `kompakt_eink` is the open driver's module name |
-| 0013 | the open driver's ops are a GPL export, as 5.10's `symbol_get` wants |
-| 0014, 0015 | `ION` with the system heap: the PowerVR EGL opens `/dev/ion`, asks for MediaTek's heap id 10 (served from the system heap) and sends `ION_IOC_CUSTOM` (accepted) |
-| 0016, 0017 | the front light: `leds-mtk` forced 80 levels; now 255 and a straight line (`kompakt,duty-per-level`), as KompaktOS 1.4's patch 0060 |
-| 0018 | 8 MB for the Wi-Fi driver's reserved buffers: 3 MB held 230 of its 768 TX buffers |
-| 0019 | the vibrator has the `timed_output/vibrator/enable` node the vendor's HAL writes |
-| 0020 | the MT6370 MFD adopts the Type-C I²C client the stock overlay declares at 0x4e |
-| 0021 | `i2c-mt65xx` honours `mediatek,hs_only`, as MediaTek's 4.19 driver |
-| 0022 | i2c5 for the MT6370 as on 4.19: 3.4 MHz, high-speed only |
-| 0023 | the Type-C controller starts as the notifier its consumers wait for |
-| 0024 | the battery gauge runs in the kernel |
-| 0025 | camera ISP interrupts follow the device tree |
-| 0026, 0036 | i2c2/3/4/6 use the APMCU register bank, and shared buses leave NACK interrupts off, as 4.19 |
-| 0027 | the MediaTek display pipeline (`dispsys`) stays off: `kompakt_eink` draws |
-| 0028 | `dramc` publishes its device only once probe succeeds |
-| 0029–0031 | headset jack: `mt6357-accdet` static wait queue, Mudita's mic select, the card name the HAL expects |
-| 0032 | the CLDMA exception dump skips queues that were never set up |
-| 0033, 0038 | fingerprint: the IRQ freed once; the SPI clock held for the secure world, as 4.19 |
-| 0034, 0035, 0037 | front light full range with AAL off it, the thermal cap kept; MT6370 flash switches at 4.19's sysfs paths |
-| 0039 | `dramc` gets the RAM type and speeds this LK does not pass: LPDDR3, 1866/1534/1466 |
-| 0040, 0041 | USB repeats its SPM resource request when the sleep driver loads after it (plugged-in deep sleep); device-only USB follows unplug and replug from charger detection (the latter undone by 0061) |
-| 0042 | ION serves the 4.19 handle ioctls and MediaTek's custom commands (`GET_PHYS`, `GET_IOVA`, cache sync); a buffer's device address lives as long as the buffer, as with 4.19's M4U, for 32-bit callers too; replaces 0015's stub |
-| 0043 | the ISP driver keeps 4.19's ioctl numbering and structs; the HAL's bandwidth request (bytes a frame, fps) is voted as 4.19 did, ×1.33, on the IMGO port |
-| 0044 | MDP: `/dev/mtk_cmdq`, 4.19's `cmdqSecDataStruct` and 4.19's cmdq event numbering |
-| 0045 | the SMI debug driver maps larbs without device-managed resources, so larb1 (video codec, JPEG) binds |
-| 0046 | the video codec requests its interrupts level-low, as 4.19 |
-| 0047 | the 4.19 JPEG encoder interface (`/proc/mtk_jpeg`), 4.19's register code with buffers from ION |
-| 0048 | DVFSRC writes the MT6761 register setup this ATF leaves to the kernel |
-| 0049 | the DVFSRC helper kicks vcore DVFS and reports the screen state (`FB_ACTION`) to ATF, as 4.19's `dvfsrc-up` |
-| 0059 | config: no generic NFC stack, as 4.19; its `/sys/class/nfc` kept the NXP driver from probing |
-| 0060, 0061 | USB host: the extcon waits for the charger driver and reads its type at probe; dual role again |
-| 0062 | SMI clocks go off and on around system sleep, as upstream: sleep gated them while still counted on, and the camera domain could not power off |
-| 0063 | i2c2/3/4/6 get multi-channel mode back on resume, as 4.19; the camera sensor and NFC stopped answering after deep sleep |
-| 0064–0103 | Multi-gen LRU, as 4.19: Google's android13-5.10 backport with its fixes and upstream prerequisites, each `cherry picked from` there; conflicts with the android12-5.10 vendor hooks and MediaTek changes are noted in the commit |
-| 0104 | Multi-gen LRU on at boot, as 4.19 |
-| 0105 | No MediaTek disable-unused clock pass, as 4.19: it switches off clocks only the secure world uses |
-| 0106 | DVFSRC start driver as its own option, off here: the DVFSRC helper starts it, as 4.19 |
-| 0107 | RPMB multi-block access on Microtrust phones, as 4.19, so the driver builds without Trustonic |
-| 0108, 0109 | Console on UART0, as 4.19: the secure OS prints there and stalls once its clock is switched off as unused; warnings and errors only, which saves about 3 s of boot |
-| 0110 | First-stage drivers built in, as 4.19 (Trustonic off, as 4.19); CPU DVFS and PPM wait for the display group |
-| 0111–0114 | zram; keys, LEDs and flash; DCM, cpuidle, power status and PMIC efuse; CCMNI, RPS, conn_md and BTIF: built in, as 4.19 |
-| 0115 | MDP allocates its engine callback table at init: built in, engines register before the CMDQ device probes |
-| 0116 | The rest of the in-tree drivers built in, as 4.19, as one group since they link to each other; headset detection too, which 4.19 kept a module, because the 5.10 codec calls it |
-| 0117 | Watchdog interrupt gets a trigger type (level high, as MT6768): IRQ_TYPE_NONE tripped the GIC's boot warning |
-| 0118, 0119 | Hardware RNG under the 5.10 driver's name (`arm,sec-rng`, as MT6765/MT6768), built in as 4.19 |
-| 0120 | The display pipeline stays off because there is no DSI panel (0027's message gave the IOMMU oops as the reason) |
-| 0121 | No CMDQ test node or power-domain checker, as 4.19: built in, the test driver kept MDP from initializing (its resume notifier oopsed) and the checker failed suspend |
-| 0122 | EMI MPU takes the DRAM range from memblock, as 4.19: this LK does not pass it, so the AP, SCP and SSPM regions were never protected |
-| 0123 | DVFSRC helper checks the perf path it just got (MediaTek checked the HRT path) |
-| 0124 | Touch virtual keys listed without snprintf copying the buffer into itself: the list was the first key repeated |
-| 0125 | MUSB VBUS supply is optional: the dummy was disabled unbalanced at init; extcon drives the OTG VBUS |
-| 0126 | MMC debug registers once when the eMMC and SD hosts probe in parallel |
-| 0127 | The resume call gives ATF the multi-DMA register (0xf8c), not its table index: 0063 passed the index, so after enough suspends i2c3 (NFC) and i2c4 (camera) stopped answering. 300 forced suspends clean, against 75 before |
-| 0128 | The camera ISP drops and retakes its clocks in the device suspend and resume callbacks, as 4.19. MediaTek's 5.10 port dropped them in a PM notifier, before the freezer, and never took them back: a camera open across a suspend came back with its clocks off, and closes disabled them again |
-| 0129 | SMI larb0 is not held on from boot. The hold is for a bootloader-lit DSI panel that the display driver releases; there is no panel and that driver is off, so the display domain and SMI clocks stayed on and blocked SODI3 and deep idle |
-| 0130 | The open e-ink driver has no shadow mode: it read meink's live objects and tapped the HAL's writes to check meink against the open driver |
-| 0131 | The open e-ink driver only: no meink mode, no fallback to it, no boot counter in `/metadata`; the waveform table, gamma curves, pictures and temperature correction come only from `/vendor/lib/modules/meink.ko`, read as a file |
-| 0132 | The e-ink loader drives only the open driver: the patches into meink's code, the reads of its objects and the latch thread started only for it are gone, and the waveform dials and sleep picture work on the open driver's copies. meink is no longer loaded |
-| 0133 | The e-ink hooks are registered with their own types: the frame hook returns int but was stored and called as returning void, which CFI does not let through |
-| 0134 | Only reviewed commands and tables reach the panel, as InkBoy does: one allow-list of the commands Mudita's driver sends, and a check before every table upload (drive codes 1 and 2, frame count, zero tail, and no transition driven harder or more one-sidedly than in any stock table of the same temperature band) |
-| 0135 | No experimental waveform modes: GL16 trim, Fast with greys, direct DU2, fast grey, A2's grey release, the ghost cleanup and Auto go. The app never offered them, and the trim and the cleanup pushed pixels one way on every refresh |
-| 0136 | A fast table for A2, off by default (`kompakt_wf_fast`): 55% of each band's frames, at least 4, and every changed level driven to black or white within the stock bound, as InkBoy drives changed pixels to their target. 109 ms per pass instead of 189 at room temperature, measured before the stock bound was taken per band |
-| 0137 | The e-ink DRM buffers are cached shmem, not write-combined CMA: nothing scans them out by DMA, and the kernel's copy of each frame drops from 16 ms to 2 ms |
-| 0138 | Frames are handed to the panel driver on the high-priority workqueue: 1 ms of waiting instead of 3 |
-| 0139 | No frame delay after a wake: meink held the first frame after an unblank or AOD entry for 250 ms (and an early power-down for a second). Wake key to first image: 540–640 ms before, 277–384 ms after |
-| 0140 | No frame rate cap unless `fps_limit` asks for one: meink slept up to 16 ms after each frame with the screen lock held; the render thread draws the newest frame anyway |
-| 0141 | The end of a pass is noticed within a millisecond: the busy wait slept `msleep(3)`, two 4 ms ticks, and counted 3 ms a loop. The fixed cost of an A2 pass drops from about 24 ms to 16 ms |
-| 0142 | The GPU and modem power throttling and the modem power meter are built in, as 4.19: modules nothing loaded. 5.10's extra CPU cap (850 MHz) stays off: PPM's power budget limits the CPU, as 4.19 |
-| 0143 | `dvfsrc_req_ddr_opp -1` releases the DRAM request, as 4.19's helio-dvfsrc took it: the vendor's init holds DRAM at its top level during boot and lets go with -1, which this driver refused, so the hold stayed (Vcore 0.8 V, DRAM 1866 MHz while awake) once the interconnect was built in |
-| 0144 | The CPU-memory manager (cm_mgr) is built in, as 4.19 |
-| 0145 | The EMI and multimedia interconnect providers are built in: cm_mgr's and the camera's bandwidth requests now reach the DVFSRC. Idle with the screen on: Vcore 0.7 V, DRAM 1534 MHz |
-| 0146 | A throttling callback registered before its driver probes is kept, as 4.19: the camera flash asked first and never heard of a weak battery |
-| 0147, 0148 | EEM: the preloader's calibration is applied, as 4.19's Picachu; the interrupt is active low; a wrong boot voltage ends in the stock voltages, not an endless loop |
-| 0149 | The DVFSRC devfreq driver is built in: the vendor's power service raises the memory speed through it on an app launch |
-| 0150 | EEM is built in, as 4.19's PTPOD: CPU voltages from this chip's calibration, 0.925 V instead of 1.025 V at 2.0 GHz on the test phone |
-| 0151 | Idle: every psci state gets MCDI's own latency and residency (5 ms, as 4.19) instead of the device tree's 1.2 to 2 ms; the last two had a latency of 0 and passed every latency limit |
-| 0152 | The front light no longer asks MediaTek's unused DRM driver for a connector on every change, which logged an error each time |
-| 0153 | The eMMC is `bootdevice` and the SD slot `externdevice`, as 4.19: vold takes SD cards only by that name, so none could mount |
-| 0154 | recovery: the e-ink driver reads `meink.ko`'s data from the ramdisk, as `/vendor` is not mounted there |
-| 0155 | reading `low_battery_modify_threshold` crashed the kernel: it shows a table this phone's DT does not have; no node then, as 4.19 |
-| 0156 | Suspend reports which interrupt woke the phone again, as 4.19 did, so batterystats can attribute wake-ups; MediaTek's 5.10 port had commented it out for want of its GIC helper |
-| 0157 | E-ink: the next frame is dithered and packed while the pass before it ends, from the HAL's measured pass length, so only its upload follows; scrolling in Fast 163.7 → 154.2 ms a pass (`prep_early`, from KompaktDevice #6) |
-| 0158 | E-ink: the render thread runs at the lowest real-time priority; with every core busy the longest wait between passes fell from up to 11 s to 0.25 s |
-| 0159, 0160 | E-ink temperature: read at the controller's read speed (4 MHz, UC8179 needs a 230 ns cycle), not 13.65 MHz, where the byte came back halved and now and then with a bit flipped; then halved again on purpose, since Mudita's correction (+11) and the app's Text speeds are set on that scale, so every waveform keeps its 4.19 band; below zero reads as negative |
-| 0161 | `reboot recovery` (and bootloader, charger) works: the reboot-mode driver, which leaves the mode in the watchdog's register for LK, is built in as 4.19; as a module nothing loaded it and the phone started Android again |
-| 0162 | The DRM driver turns each frame 180 degrees for the upside-down panel, as 4.19's display overlay did for every layer (`MTK_LCM_PHYSICAL_ROTATION_HW`); the composer copies straight, and recovery is upright |
+| 0009 | no `dummy_udc`, which Android could bind adb to |
+| 0010 | the open e-ink driver (`kompakt_eink.ko`) and loader as KompaktDevice 1.4's patches 0020–0079 leave them, on 5.10; its ops are a GPL export, as 5.10's `symbol_get` wants |
+| 0011 | `ION` with the system heap: the PowerVR EGL opens `/dev/ion` |
+| 0012 | 8 MB for the Wi-Fi driver's reserved buffers: 3 MB held 230 of its 768 TX buffers |
+| 0013 | the vibrator has the `timed_output/vibrator/enable` node the vendor's HAL writes |
+| 0014 | the MT6370 MFD adopts the Type-C I²C client the stock overlay declares at 0x4e |
+| 0015 | `i2c-mt65xx` honours `mediatek,hs_only`, as MediaTek's 4.19 driver |
+| 0016 | i2c5 for the MT6370 as on 4.19: 3.4 MHz, high-speed only |
+| 0017 | the Type-C controller starts as the notifier its consumers wait for |
+| 0018 | the battery gauge runs in the kernel |
+| 0019 | camera ISP interrupts follow the device tree |
+| 0020, 0030 | i2c2/3/4/6 use the APMCU register bank, and shared buses leave NACK interrupts off, as 4.19 |
+| 0021 | the MediaTek display pipeline (`dispsys`) stays off: there is no DSI panel, `kompakt_eink` draws |
+| 0022 | `dramc` publishes its device only once probe succeeds |
+| 0023–0025 | headset jack: `mt6357-accdet` static wait queue, Mudita's mic select, the card name the HAL expects |
+| 0026 | the CLDMA exception dump skips queues that were never set up |
+| 0027, 0032 | fingerprint: the IRQ freed once; the SPI clock held for the secure world, as 4.19 |
+| 0028, 0029, 0031 | front light full range with AAL off it, the thermal cap kept; MT6370 flash switches at 4.19's sysfs paths |
+| 0033 | `dramc` gets the RAM type and speeds this LK does not pass: LPDDR3, 1866/1534/1466 |
+| 0034 | USB repeats its SPM resource request when the sleep driver loads after it (plugged-in deep sleep) |
+| 0035 | ION serves the 4.19 handle ioctls and MediaTek's custom commands (`GET_PHYS`, `GET_IOVA`, cache sync); a buffer's device address lives as long as the buffer, as with 4.19's M4U, for 32-bit callers too |
+| 0036 | the ISP driver keeps 4.19's ioctl numbering and structs; the HAL's bandwidth request (bytes a frame, fps) is voted as 4.19 did, ×1.33, on the IMGO port |
+| 0037 | MDP: `/dev/mtk_cmdq`, 4.19's `cmdqSecDataStruct` and 4.19's cmdq event numbering |
+| 0038 | the SMI debug driver maps larbs without device-managed resources, so larb1 (video codec, JPEG) binds |
+| 0039 | the video codec requests its interrupts level-low, as 4.19 |
+| 0040 | the 4.19 JPEG encoder interface (`/proc/mtk_jpeg`), 4.19's register code with buffers from ION |
+| 0041 | DVFSRC writes the MT6761 register setup this ATF leaves to the kernel |
+| 0042 | the DVFSRC helper kicks vcore DVFS and reports the screen state (`FB_ACTION`) to ATF, as 4.19's `dvfsrc-up` |
+| 0043 | the TEE driver's kernel clients pass kernel pointers, which fingerprint needs |
+| 0044 | power-efficient workqueues and tmpfs xattrs and ACLs, as 4.19 |
+| 0045 | no `initcall_debug`, as 4.19 |
+| 0046 | mcdi takes the next timer from cpuidle instead of the stopped tick |
+| 0047 | no s2idle in the psci states that need the SPM |
+| 0048 | `pwm-mtk-disp` applies a new duty on MT6761 while the PWM runs |
+| 0049 | the front light runs 4.19's 4096-cycle PWM period |
+| 0050 | config: no generic NFC stack, as 4.19; its `/sys/class/nfc` kept the NXP driver from probing |
+| 0051 | USB: the extcon waits for the charger driver and reads its type at probe, so host and device both work |
+| 0052 | SMI clocks go off and on around system sleep, as upstream: sleep gated them while still counted on, and the camera domain could not power off |
+| 0053 | i2c2/3/4/6 get multi-channel mode back on resume, as 4.19: ATF gets the multi-DMA register (0xf8c); without it i2c3 (NFC) and i2c4 (camera) stopped answering after deep sleep (300 forced suspends clean) |
+| 0054–0093 | Multi-gen LRU, as 4.19: Google's android13-5.10 backport with its fixes and upstream prerequisites, each `cherry picked from` there; conflicts with the android12-5.10 vendor hooks and MediaTek changes are noted in the commit |
+| 0094 | Multi-gen LRU on at boot, as 4.19 |
+| 0095 | No MediaTek disable-unused clock pass, as 4.19: it switches off clocks only the secure world uses |
+| 0096 | DVFSRC start driver as its own option, off here: the DVFSRC helper starts it, as 4.19 |
+| 0097 | RPMB multi-block access on Microtrust phones, as 4.19, so the driver builds without Trustonic |
+| 0098, 0099 | Console on UART0, as 4.19: the secure OS prints there and stalls once its clock is switched off as unused; warnings and errors only, which saves about 3 s of boot |
+| 0100 | First-stage drivers built in, as 4.19 (Trustonic off, as 4.19); CPU DVFS and PPM wait for the display group |
+| 0101–0104 | zram; keys, LEDs and flash; DCM, cpuidle, power status and PMIC efuse; CCMNI, RPS, conn_md and BTIF: built in, as 4.19 |
+| 0105 | MDP allocates its engine callback table at init: built in, engines register before the CMDQ device probes |
+| 0106 | The rest of the in-tree drivers built in, as 4.19, as one group since they link to each other; headset detection too, which 4.19 kept a module, because the 5.10 codec calls it |
+| 0107 | Watchdog interrupt gets a trigger type (level high, as MT6768): IRQ_TYPE_NONE tripped the GIC's boot warning |
+| 0108, 0109 | Hardware RNG under the 5.10 driver's name (`arm,sec-rng`, as MT6765/MT6768), built in as 4.19 |
+| 0110 | No CMDQ test node or power-domain checker, as 4.19: built in, the test driver kept MDP from initializing (its resume notifier oopsed) and the checker failed suspend |
+| 0111 | EMI MPU takes the DRAM range from memblock, as 4.19: this LK does not pass it, so the AP, SCP and SSPM regions were never protected |
+| 0112 | DVFSRC helper checks the perf path it just got (MediaTek checked the HRT path) |
+| 0113 | Touch virtual keys listed without snprintf copying the buffer into itself: the list was the first key repeated |
+| 0114 | MUSB VBUS supply is optional: the dummy was disabled unbalanced at init; extcon drives the OTG VBUS |
+| 0115 | MMC debug registers once when the eMMC and SD hosts probe in parallel |
+| 0116 | The camera ISP drops and retakes its clocks in the device suspend and resume callbacks, as 4.19. MediaTek's 5.10 port dropped them in a PM notifier, before the freezer, and never took them back: a camera open across a suspend came back with its clocks off, and closes disabled them again |
+| 0117 | SMI larb0 is not held on from boot. The hold is for a bootloader-lit DSI panel that the display driver releases; there is no panel and that driver is off, so the display domain and SMI clocks stayed on and blocked SODI3 and deep idle |
+| 0118 | The open e-ink driver has no shadow mode: it read meink's live objects and tapped the HAL's writes to check meink against the open driver |
+| 0119 | The open e-ink driver only: no meink mode, no fallback to it, no boot counter in `/metadata`; the waveform table, gamma curves, pictures and temperature correction come only from `/vendor/lib/modules/meink.ko`, read as a file |
+| 0120 | The e-ink loader drives only the open driver: the patches into meink's code, the reads of its objects and the latch thread started only for it are gone, and the waveform dials and sleep picture work on the open driver's copies. meink is no longer loaded |
+| 0121 | The e-ink hooks are registered with their own types: the frame hook returns int but was stored and called as returning void, which CFI does not let through |
+| 0122 | Only reviewed commands and tables reach the panel, as InkBoy does: one allow-list of the commands Mudita's driver sends, and a check before every table upload (drive codes 1 and 2, frame count, zero tail, and no transition driven harder or more one-sidedly than in any stock table of the same temperature band) |
+| 0123 | No experimental waveform modes: GL16 trim, Fast with greys, direct DU2, fast grey, A2's grey release, the ghost cleanup and Auto go. The app never offered them, and the trim and the cleanup pushed pixels one way on every refresh |
+| 0124 | A fast table for A2, off by default (`kompakt_wf_fast`): 55% of each band's frames, at least 4, and every changed level driven to black or white within the stock bound, as InkBoy drives changed pixels to their target. 109 ms per pass instead of 189 at room temperature, measured before the stock bound was taken per band |
+| 0125 | The e-ink DRM buffers are cached shmem, not write-combined CMA: nothing scans them out by DMA, and the kernel's copy of each frame drops from 16 ms to 2 ms |
+| 0126 | Frames are handed to the panel driver on the high-priority workqueue: 1 ms of waiting instead of 3 |
+| 0127 | No frame delay after a wake: meink held the first frame after an unblank or AOD entry for 250 ms (and an early power-down for a second). Wake key to first image: 540–640 ms before, 277–384 ms after |
+| 0128 | No frame rate cap unless `fps_limit` asks for one: meink slept up to 16 ms after each frame with the screen lock held; the render thread draws the newest frame anyway |
+| 0129 | The end of a pass is noticed within a millisecond: the busy wait slept `msleep(3)`, two 4 ms ticks, and counted 3 ms a loop. The fixed cost of an A2 pass drops from about 24 ms to 16 ms |
+| 0130 | The GPU and modem power throttling and the modem power meter are built in, as 4.19: modules nothing loaded. 5.10's extra CPU cap (850 MHz) stays off: PPM's power budget limits the CPU, as 4.19 |
+| 0131 | `dvfsrc_req_ddr_opp -1` releases the DRAM request, as 4.19's helio-dvfsrc took it: the vendor's init holds DRAM at its top level during boot and lets go with -1, which this driver refused, so the hold stayed (Vcore 0.8 V, DRAM 1866 MHz while awake) once the interconnect was built in |
+| 0132 | The CPU-memory manager (cm_mgr) is built in, as 4.19 |
+| 0133 | The EMI and multimedia interconnect providers are built in: cm_mgr's and the camera's bandwidth requests now reach the DVFSRC. Idle with the screen on: Vcore 0.7 V, DRAM 1534 MHz |
+| 0134 | A throttling callback registered before its driver probes is kept, as 4.19: the camera flash asked first and never heard of a weak battery |
+| 0135, 0136 | EEM: the preloader's calibration is applied, as 4.19's Picachu; the interrupt is active low; a wrong boot voltage ends in the stock voltages, not an endless loop |
+| 0137 | The DVFSRC devfreq driver is built in: the vendor's power service raises the memory speed through it on an app launch |
+| 0138 | EEM is built in, as 4.19's PTPOD: CPU voltages from this chip's calibration, 0.925 V instead of 1.025 V at 2.0 GHz on the test phone |
+| 0139 | Idle: every psci state gets MCDI's own latency and residency (5 ms, as 4.19) instead of the device tree's 1.2 to 2 ms; the last two had a latency of 0 and passed every latency limit |
+| 0140 | The front light no longer asks MediaTek's unused DRM driver for a connector on every change, which logged an error each time |
+| 0141 | The eMMC is `bootdevice` and the SD slot `externdevice`, as 4.19: vold takes SD cards only by that name, so none could mount |
+| 0142 | recovery: the e-ink driver reads `meink.ko`'s data from the ramdisk, as `/vendor` is not mounted there |
+| 0143 | reading `low_battery_modify_threshold` crashed the kernel: it shows a table this phone's DT does not have; no node then, as 4.19 |
+| 0144 | Suspend reports which interrupt woke the phone again, as 4.19 did, so batterystats can attribute wake-ups; MediaTek's 5.10 port had commented it out for want of its GIC helper |
+| 0145 | E-ink: the next frame is dithered and packed while the pass before it ends, from the HAL's measured pass length, so only its upload follows; scrolling in Fast 163.7 → 154.2 ms a pass (`prep_early`, from KompaktDevice #6) |
+| 0146 | E-ink: the render thread runs at the lowest real-time priority; with every core busy the longest wait between passes fell from up to 11 s to 0.25 s |
+| 0147, 0148 | E-ink temperature: read at the controller's read speed (4 MHz, UC8179 needs a 230 ns cycle), not 13.65 MHz, where the byte came back halved and now and then with a bit flipped; then halved again on purpose, since Mudita's correction (+11) and the app's Text speeds are set on that scale, so every waveform keeps its 4.19 band; below zero reads as negative |
+| 0149 | `reboot recovery` (and bootloader, charger) works: the reboot-mode driver, which leaves the mode in the watchdog's register for LK, is built in as 4.19; as a module nothing loaded it and the phone started Android again |
+| 0150 | The DRM driver turns each frame 180 degrees for the upside-down panel, as 4.19's display overlay did for every layer (`MTK_LCM_PHYSICAL_ROTATION_HW`); the composer copies straight, and recovery is upright |
 
 Out of tree: the GPU from Mudita's own DDK (`m1.15ED6070602`, the one the phone runs) ported to
 gpufreq v2; Wi-Fi, Bluetooth, GPS and FM from Motorola's MediaTek connectivity repos; Mudita's
-closed `meink.ko` is not loaded: the open e-ink driver reads its tables and pictures from the file (0130–0132).
+closed `meink.ko` is not loaded: the open e-ink driver reads its tables and pictures from the file (0118–0120).
 
 Checked against the stock blobs and the live phone: regulator limits, CPU and GPU voltage tables,
 charger and gauge values, and the e-ink, touch and LED wiring are 4.19's.
@@ -173,9 +174,9 @@ What each boot stopped at, in order (5 and later were fixed in the tools or the 
 2. `vold` waited for keymaster: the Microtrust driver loaded but left the TEE down without
    `microtrust,real-drv` (0008). With it, `/data` unlocks and SurfaceFlinger and zygote start.
 3. No adb: `musb_main.ko`, the controller driver for the `musb-hdrc` device the glue creates, was not
-   loaded, so `/sys/class/udc` stayed empty (`try-boot.sh`'s module list, 0009, 0010).
+   loaded, so `/sys/class/udc` stayed empty (0009; built in since).
 4. The closed `meink.ko` drew the first frame and then corrupted memory in its own start-up. The open
-   driver in open mode runs none of meink's code (it reads meink's tables only) and draws (0011–0013).
+   driver in open mode runs none of meink's code (it reads meink's tables only) and draws (0010).
 
 5. SurfaceFlinger needs a composer: the vendor's wants `/dev/mtk_disp_mgr`. `hwc/` replaces it; the GPU
    needs `fhctl` (the frequency-hopping module) before `mtk_gpufreq_mt6761`.
@@ -184,12 +185,12 @@ What each boot stopped at, in order (5 and later were fixed in the tools or the 
 
 7. The camera opened but crashed: the vendor userspace (Android 12, built for 4.19) talks to the
    handle-based ION, the 4.19 ISP ioctls, `/dev/mtk_cmdq` with 4.19's job struct and event numbers, and the
-   4.19 JPEG encoder (0042–0047). Two lessons from the way there: MediaTek's custom ION structs hold a
+   4.19 JPEG encoder (0035–0040). Two lessons from the way there: MediaTek's custom ION structs hold a
    `u64`, so their union starts at 8 for 32-bit callers too (the video codec HAL is 32-bit); and the
    camera keeps a buffer's device address after freeing its handle, which 4.19's M4U allowed.
 8. larb1 (codec and JPEG memory port) never bound: the SMI debug driver put device-managed mappings on
-   the unbound larb, the core refused its probe with `-EBUSY` and left its supplier links stuck (0045).
-9. Loading the video codec froze the phone in an interrupt storm: 5.10 asked for level-high (0046).
+   the unbound larb, the core refused its probe with `-EBUSY` and left its supplier links stuck (0038).
+9. Loading the video codec froze the phone in an interrupt storm: 5.10 asked for level-high (0039).
 10. The codec list lacked the hardware codecs because `mediaserver` built it before `/dev/Vcodec` existed;
     `dev.sh up` restarts it.
 
@@ -198,8 +199,8 @@ What each boot stopped at, in order (5 and later were fixed in the tools or the 
 On 5.10 vcore sat at 0.65 V, DRAM never switched and the DVFSRC reported `idle timeout` constantly. That
 was behind the GPU panic at 660 MHz (gpufreq reads vcore back and aborts), slow camera and media, and the
 unplugged deep-sleep hang. 4.19's sequence on this ATF: `SET_FREQ` and the SPM firmware index
-(`dvfsrc-opp-mt6761`, at `fs_initcall`), `DVFSRC_INIT`, the register table (0048), then the helper's
-`KICK` (0049). On 5.10 every `KICK` reset the phone (`HW_reboot` or `SSPM_reboot`).
+(`dvfsrc-opp-mt6761`, at `fs_initcall`), `DVFSRC_INIT`, the register table (0041), then the helper's
+`KICK` (0042). On 5.10 every `KICK` reset the phone (`HW_reboot` or `SSPM_reboot`).
 
 Splitting the first transition showed voltage changes worked and the first DRAM switch hung within
 0.5 ms. Register dumps of both kernels at the same level (a 4.19 module built against the stock tree,
@@ -219,7 +220,7 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 
 - MediaTek's 5.10 scheduler, and FPSGO with it: four equal cores gain little from its placement, and its frequency
   tables come from a node this DT does not have. `uclamp` replaces SchedTune and `mq-deadline` CFQ, both gone from 5.10.
-- 4.19's `/proc/perfmgr`: the vendor's power service sets the CPU floor through cpufreq, memory through devfreq (0149)
+- 4.19's `/proc/perfmgr`: the vendor's power service sets the CPU floor through cpufreq, memory through devfreq (0137)
   and the foreground boost through `uclamp`, where `load.sh` points its config. 4.19's own touch boost needs
   MediaTek's `libtouch_ll_wrap`, which KompaktOS does not have; the service's touch hint works.
 - The GPU cap at 15 % battery (390 MHz on 4.19): 4.19's own code marks it `todo: disable it` and MediaTek's 5.10 DT
@@ -228,11 +229,11 @@ The e-ink modules load in order: `meink_hal`, `kompakt_eink`, `meink_loader`; th
 
 ## Open
 
-- Recovery boots and draws upright in black on white, with this build's e-ink modules from the ramdisk (0154, 0161, 0162).
+- Recovery boots and draws upright in black on white, with this build's e-ink modules from the ramdisk (0142, 0149, 0150).
 - Video recording runs at about 3 fps: the sensor and pass 1 run at 30 fps and the preview at about 16,
   but frames drop once the 1080p recording stream is added; some MDP jobs take up to 416 ms.
 - Standby: the kernel sleeps 20 to 50 s at a time with the radios off. With them on it wakes every few seconds, mostly
-  for Wi-Fi packets and the modem (0156 names the interrupt). With Wi-Fi calling on, the modem reports signal every
+  for Wi-Fi packets and the modem (0144 names the interrupt). With Wi-Fi calling on, the modem reports signal every
   5 s: QNS asks for reports while idle and the vendor RIL answers with `AT+ECSQ=1`, the same on 4.19.
 - Boot-time policy: `load.sh` loads the out-of-tree modules from `/data`, runs `fixup.sh`, binds the
   composer; SELinux stays enforcing.

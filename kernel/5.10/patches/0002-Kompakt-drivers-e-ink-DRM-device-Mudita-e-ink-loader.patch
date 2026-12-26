@@ -7,7 +7,7 @@ Subject: [PATCH] Kompakt drivers: e-ink DRM device, Mudita e-ink loader,
 ---
  drivers/gpu/drm/tiny/Kconfig                  |    9 +
  drivers/gpu/drm/tiny/Makefile                 |    1 +
- drivers/gpu/drm/tiny/kompakt-eink.c           |  395 +++
+ drivers/gpu/drm/tiny/kompakt-drm.c            |  395 +++
  drivers/input/fingerprint/Makefile            |    3 +-
  drivers/input/fingerprint/fpsensor/Kconfig    |    8 +
  drivers/input/fingerprint/fpsensor/Makefile   |   18 +
@@ -58,10 +58,9 @@ Subject: [PATCH] Kompakt drivers: e-ink DRM device, Mudita e-ink loader,
  .../misc/mudita/eink_loader/eink_spi_hal.c    | 1337 +++++++++
  drivers/misc/mudita/eink_loader/loader.c      | 2648 +++++++++++++++++
  drivers/misc/mudita/eink_types.h              |  215 ++
- include/linux/fb.h                            |    4 +
- kernel/module.c                               |    2 +
- 55 files changed, 17393 insertions(+), 2 deletions(-)
- create mode 100644 drivers/gpu/drm/tiny/kompakt-eink.c
+ include/linux/fb.h                            |    2 +
+ 54 files changed, 17389 insertions(+), 2 deletions(-)
+ create mode 100644 drivers/gpu/drm/tiny/kompakt-drm.c
  create mode 100755 drivers/input/fingerprint/fpsensor/Kconfig
  create mode 100755 drivers/input/fingerprint/fpsensor/Makefile
  create mode 100755 drivers/input/fingerprint/fpsensor/fpsensor_spi_tee.c
@@ -128,19 +127,19 @@ index 2b6414f0f..bf195d4a4 100644
  	tristate "DRM support for Pervasive Displays RePaper panels (V231)"
  	depends on DRM && SPI
 diff --git a/drivers/gpu/drm/tiny/Makefile b/drivers/gpu/drm/tiny/Makefile
-index 6ae4e9e5a..5fc9a7595 100644
+index 6ae4e9e5a..73554a7be 100644
 --- a/drivers/gpu/drm/tiny/Makefile
 +++ b/drivers/gpu/drm/tiny/Makefile
 @@ -10,3 +10,4 @@ obj-$(CONFIG_TINYDRM_MI0283QT)		+= mi0283qt.o
  obj-$(CONFIG_TINYDRM_REPAPER)		+= repaper.o
  obj-$(CONFIG_TINYDRM_ST7586)		+= st7586.o
  obj-$(CONFIG_TINYDRM_ST7735R)		+= st7735r.o
-+obj-$(CONFIG_DRM_KOMPAKT_EINK)		+= kompakt-eink.o
-diff --git a/drivers/gpu/drm/tiny/kompakt-eink.c b/drivers/gpu/drm/tiny/kompakt-eink.c
++obj-$(CONFIG_DRM_KOMPAKT_EINK)		+= kompakt-drm.o
+diff --git a/drivers/gpu/drm/tiny/kompakt-drm.c b/drivers/gpu/drm/tiny/kompakt-drm.c
 new file mode 100644
 index 000000000..7e1a4d54b
 --- /dev/null
-+++ b/drivers/gpu/drm/tiny/kompakt-eink.c
++++ b/drivers/gpu/drm/tiny/kompakt-drm.c
 @@ -0,0 +1,395 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
@@ -17844,37 +17843,15 @@ index 000000000..d90cfe32b
 +#endif // EINK_TYPES_H
 \ No newline at end of file
 diff --git a/include/linux/fb.h b/include/linux/fb.h
-index ecfbcc055..6f678679c 100644
+index ecfbcc055..904e1b9cc 100644
 --- a/include/linux/fb.h
 +++ b/include/linux/fb.h
-@@ -135,6 +135,10 @@ struct fb_cursor_user {
+@@ -135,6 +135,8 @@ struct fb_cursor_user {
  
  /*      A display blank is requested       */
  #define FB_EVENT_BLANK                  0x09
 +/*      A hardware display blank early change occurred (as on MediaTek's 4.19, meink listens) */
 +#define FB_EARLY_EVENT_BLANK		0x10
-+/*      A hardware display blank revert early change occurred */
-+#define FB_R_EARLY_EVENT_BLANK		0x11
  
  struct fb_event {
  	struct fb_info *info;
-diff --git a/kernel/module.c b/kernel/module.c
-index 93fade94f..b8ca245a9 100644
---- a/kernel/module.c
-+++ b/kernel/module.c
-@@ -92,6 +92,7 @@
-  * 3) module_addr_min/module_addr_max.
-  * (delete and add uses RCU list operations). */
- DEFINE_MUTEX(module_mutex);
-+EXPORT_SYMBOL_GPL(module_mutex);	/* meink_loader finds meink */
- static LIST_HEAD(modules);
- 
- /* Work queue for freeing init sections in success case */
-@@ -648,6 +649,7 @@ struct module *find_module(const char *name)
- 	module_assert_mutex();
- 	return find_module_all(name, strlen(name), false);
- }
-+EXPORT_SYMBOL_GPL(find_module);
- 
- #ifdef CONFIG_SMP
- 

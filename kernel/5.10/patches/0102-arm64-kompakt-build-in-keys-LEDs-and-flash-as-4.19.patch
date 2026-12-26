@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:45:19 -0800
+Subject: [PATCH] arm64: kompakt: build in keys, LEDs and flash, as 4.19
+
+---
+ arch/arm64/configs/kompakt.config | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+index bc578d59c..29dcc7697 100644
+--- a/arch/arm64/configs/kompakt.config
++++ b/arch/arm64/configs/kompakt.config
+@@ -15,7 +15,6 @@ CONFIG_PANEL_EINK_ED043WC5=y
+ CONFIG_MUDITA_EINK_TCORR=11
+ CONFIG_MUDITA_BATTERY_MONITOR=y
+ CONFIG_LEDS_TRIGGER_TIMER=y
+-CONFIG_LEDS_MT6370_RGB=m
+ CONFIG_CUSTOM_KERNEL_IMGSENSOR="gc08a3_mipi_raw ov8856_mipi_raw"
+ # Kept from 4.19: the pstore log the port harness reads back, the watchdog armed by the loader
+ CONFIG_PSTORE_DEFLATE_COMPRESS=y
+@@ -125,3 +124,14 @@ CONFIG_USB_MTK_HDRC=y
+ CONFIG_CRYPTO_LZO=y
+ CONFIG_ZRAM=y
+ CONFIG_ZSMALLOC=y
++
++# Built in, as 4.19: keys, LEDs, flash
++CONFIG_BACKLIGHT_MT6370=y
++CONFIG_KEYBOARD_MTK_KPD=y
++CONFIG_KEYBOARD_MTK_PMIC=y
++CONFIG_LEDS_MT6370_FLASH=y
++CONFIG_LEDS_MT6370_RGB=y
++CONFIG_LEDS_MTK=y
++CONFIG_MTK_FLASHLIGHT=y
++CONFIG_PWM_MTK_DISP=y
++CONFIG_V4L2_FLASH_LED_CLASS=y

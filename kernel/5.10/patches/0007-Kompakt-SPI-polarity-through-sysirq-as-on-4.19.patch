@@ -788,7 +788,7 @@ index 588840f86..10d4998d5 100644
  
  	mbist@17050000 {
 diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
-index 89d80156e..2cedd0a81 100644
+index c4dfed47e..10a1582ab 100644
 --- a/arch/arm64/configs/kompakt.config
 +++ b/arch/arm64/configs/kompakt.config
 @@ -27,3 +27,5 @@ CONFIG_MTK_GYROHUB=y

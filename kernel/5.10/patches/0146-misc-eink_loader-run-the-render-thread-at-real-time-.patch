@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 10:38:26 -0800
+Subject: [PATCH] misc: eink_loader: run the render thread at real-time
+ priority
+
+The render thread prepares each frame and sends it when the panel is
+ready. At normal priority it competes with application threads, so under
+load, during an unlock or an app start, a frame can wait behind them
+while the panel is idle.
+
+Run it at the lowest real-time priority with sched_set_fifo_low(). Its
+work per pass is bounded: one dither and pack, then a sleep until the
+panel is ready.
+
+Scrolling the same page with all four cores busy, two 15 s runs each, the
+longest gap between passes was 11.1 s and 0.92 s at normal priority and
+0.24 s and 0.25 s at real-time priority; the median stayed 154 ms.
+sched_util_clamp_min_rt_default is 0 on this phone, so the thread does
+not raise the CPU frequency beyond what its load needs.
+---
+ drivers/misc/mudita/eink_loader/kompakt_eink.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 672706f67..a3c8b95d8 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -1600,6 +1600,7 @@ static int kd_start(void *spi)
+         kr.thread = NULL;
+         return ret;
+     }
++    sched_set_fifo_low(kr.thread);      /* Kompakt: ahead of normal tasks */
+     WRITE_ONCE(kr.initialised, 1);
+     km.initialised = 1;
+     return 0;

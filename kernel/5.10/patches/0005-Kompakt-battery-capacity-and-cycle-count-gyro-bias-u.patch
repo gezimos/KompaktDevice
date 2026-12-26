@@ -34,7 +34,7 @@ Subject: [PATCH] Kompakt: battery capacity and cycle count, gyro bias, usb
  create mode 100755 drivers/nfc/nxp-p61/p73.h
 
 diff --git a/arch/arm64/boot/dts/mediatek/Kompakt.dts b/arch/arm64/boot/dts/mediatek/Kompakt.dts
-index 11c7d1780..cb1c5effb 100644
+index c22398b4e..858896949 100644
 --- a/arch/arm64/boot/dts/mediatek/Kompakt.dts
 +++ b/arch/arm64/boot/dts/mediatek/Kompakt.dts
 @@ -631,3 +631,8 @@ &emicen {

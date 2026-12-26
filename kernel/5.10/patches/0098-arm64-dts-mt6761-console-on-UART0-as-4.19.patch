@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 04:44:28 -0800
+Subject: [PATCH] arm64: dts: mt6761: console on UART0, as 4.19
+
+The secure OS prints its log there, so the UART must keep its clock
+once the clock drivers are built in and switch off unused clocks.
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index 53dbdfc1c..3768c81cf 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -430,7 +430,7 @@ disp_wdma0: disp_wdma0@1400e000 {
+ 
+ 	/* chosen */
+ 	chosen: chosen {
+-		bootargs = "console=tty0 vmalloc=400M \
++		bootargs = "console=tty0 console=ttyS0,921600n1 vmalloc=400M \
+ 8250.nr_uarts=2 \
+ swiotlb=noforce \
+ transparent_hugepage=never \
