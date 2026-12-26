@@ -191,13 +191,13 @@ bool blit(buffer_handle_t h)
 	struct dma_buf_sync s = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
 
 	ioctl(fd, DMA_BUF_IOCTL_SYNC, &s);
-	for (uint32_t y = 0; y < H; y++) {      // the panel is mounted upside down: turn the frame 180 degrees
+	for (uint32_t y = 0; y < H; y++) {
 		const uint32_t *in = (const uint32_t *)(src + (size_t)y * stride * 4);
-		uint32_t *out = (uint32_t *)(drm.map + (size_t)(H - 1 - y) * drm.pitch);
+		uint32_t *out = (uint32_t *)(drm.map + (size_t)y * drm.pitch);
 
 		for (uint32_t x = 0; x < W; x++) {
 			uint32_t p = in[x];                 // A B G R in a little-endian word
-			out[W - 1 - x] = ((p & 0xff) << 16) | (p & 0xff00) | ((p >> 16) & 0xff);
+			out[x] = ((p & 0xff) << 16) | (p & 0xff00) | ((p >> 16) & 0xff);
 		}
 	}
 	s.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
