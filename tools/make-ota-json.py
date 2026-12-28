@@ -5,23 +5,45 @@
 #
 # The system image gives the build date the phone compares against; the
 # package's own date is the packaging time and would offer a phone its own
-# build again. Needs debugfs.
+# build again. Needs debugfs, or root for an EROFS image, which has to be mounted.
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
 
 
+def is_erofs(image):
+    with open(image, "rb") as f:
+        f.seek(1024)
+        return f.read(4) == b"\xe2\xe1\xf5\xe0"
+
+
+def copy_out(image, files):
+    if not is_erofs(image):
+        for path, out in files:
+            subprocess.run(["debugfs", "-R", f"dump {path} {out}", image],
+                           check=True, capture_output=True)
+        return
+    with tempfile.TemporaryDirectory() as m:
+        subprocess.run(["mount", "-t", "erofs", "-o", "loop,ro", image, m], check=True)
+        try:
+            for path, out in files:
+                shutil.copyfile(m + path, out)
+        finally:
+            subprocess.run(["umount", m], check=True)
+
+
 def system_props(image):
     props = {}
     with tempfile.TemporaryDirectory() as d:
-        for i, path in enumerate(["/system/build.prop", "/system/product/etc/build.prop"]):
-            out = os.path.join(d, f"{i}.prop")
-            subprocess.run(["debugfs", "-R", f"dump {path} {out}", image],
-                           check=True, capture_output=True)
+        files = [("/system/build.prop", os.path.join(d, "0.prop")),
+                 ("/system/product/etc/build.prop", os.path.join(d, "1.prop"))]
+        copy_out(image, files)
+        for _, out in files:
             with open(out) as f:
                 props.update(line.rstrip("\n").split("=", 1) for line in f
                              if "=" in line and not line.startswith("#"))

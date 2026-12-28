@@ -17,7 +17,7 @@ M=(ARCH=arm64 O="$OUT" LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-)
 cd "$KSRC"
 make "${M[@]}" gki_defconfig
 scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" \
-    arch/arm64/configs/k61v1_64_bsp_k510_defconfig arch/arm64/configs/kompakt.config ${EXTRA_CONFIG:-}
+    arch/arm64/configs/k61v1_64_bsp_k510_defconfig arch/arm64/configs/kompakt.config "$HERE/../size.config" ${EXTRA_CONFIG:-}
 make "${M[@]}" olddefconfig
 
 make -j"$(nproc)" "${M[@]}" Image.gz dtbs modules

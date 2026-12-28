@@ -5,7 +5,7 @@
 #   tools/make-full-ota.sh <lineage-tree> <signing key, no extension> <out.zip> \
 #       boot.img dtbo.img vbmeta.img system.img vendor.img product.img [md1img.img [firmware dir]]
 #
-# Needs m otatools. The key is the release key our recovery trusts.
+# Needs m otatools fdtoverlay. The key is the release key our recovery trusts.
 # md1img is the modem firmware, one per A/B slot. MuditaOS updates write their
 # region's modem with every install; without it an install runs on whatever
 # modem the target slot last held (Global phones kept the old P6 in one slot).
@@ -40,6 +40,8 @@ if [ -n "$FW" ]; then
     cp "$FW/$p.img" $T/IMAGES/$p.img
     echo $p >> $T/META/ab_partitions.txt
   done
+  # LK panics in a loop on a dtbo that does not apply to its own device tree
+  FDTOVERLAY=${FDTOVERLAY:-$H/bin/fdtoverlay} python3 "$(dirname "$0")/check-dtbo.py" "$DTBO" "$FW/lk.img"
 fi
 
 # Mudita's super layout: one group, plain virtual A/B. No compression: with an
@@ -65,9 +67,18 @@ EOF
 : > $T/META/postinstall_config.txt
 cp $L/system/update_engine/update_engine.conf $T/META/update_engine_config.txt
 
-debugfs -R "dump /system/build.prop $T/SYSTEM/build.prop" "$SYSTEM" 2>/dev/null
-debugfs -R "dump /build.prop $T/VENDOR/build.prop" "$VENDOR" 2>/dev/null
-debugfs -R "dump /etc/build.prop $T/PRODUCT/etc/build.prop" "$PRODUCT" 2>/dev/null
+# an EROFS image (tools/make-erofs.sh) has to be mounted, which needs root
+readfile() {
+  if [ "$(blkid -p -s TYPE -o value "$1")" = erofs ]; then
+    mkdir -p "$W/m"; mount -t erofs -o loop,ro "$1" "$W/m"
+    cp "$W/m$2" "$3" || true; umount "$W/m"
+  else
+    debugfs -R "dump $2 $3" "$1" 2>/dev/null
+  fi
+}
+readfile "$SYSTEM" /system/build.prop $T/SYSTEM/build.prop
+readfile "$VENDOR" /build.prop $T/VENDOR/build.prop
+readfile "$PRODUCT" /etc/build.prop $T/PRODUCT/etc/build.prop
 for f in $T/SYSTEM/build.prop $T/VENDOR/build.prop $T/PRODUCT/etc/build.prop; do
   test -s $f || { echo "no build.prop at $f" >&2; exit 1; }
 done

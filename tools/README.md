@@ -7,6 +7,9 @@ cpioedit.py            replace one file in the boot ramdisk
 pack-recovery-boot.sh  boot.img with LineageOS recovery
 make-full-ota.sh       the full update package
 make-ota-json.py       the Updater's list for one package
+make-erofs.sh          an ext4 system or vendor image as EROFS
+make-empty-product.sh  the product image for our packages
+check-dtbo.py          can the bootloader apply this dtbo
 ```
 
 The picture tools need Python 3 and Pillow, take any image format, and never
@@ -119,8 +122,9 @@ preloader write is the one that needs BROM to recover. Optional, like `md1img`.
 The GSI build makes no target-files, so the script assembles one from the
 system image's `build.prop`, with the device set to `Kompakt` (the recovery
 checks it), the date set to now, and `ro.treble.enabled=false` to skip a VINTF
-check this set cannot pass. `product` is Mudita's because the stock fstab
-mounts it at first stage.
+check this set cannot pass. `product` comes from `make-empty-product.sh`:
+KompaktOS never mounts that partition. The system and vendor images can be ext4
+or EROFS; reading an EROFS image needs root.
 
 ## make-ota-json.py: the Updater's list for one package
 
@@ -137,4 +141,40 @@ tools/make-ota-json.py KompaktOS-1.3-USA-GApps.zip system-gapps.img \
 
 The date in the list comes from the system image, not the package: the package
 is stamped with the time it was made, which would offer a phone its own build
-again.
+again. The system image can be ext4 or EROFS; EROFS needs root.
+
+## make-erofs.sh: system and vendor as EROFS
+
+Turns a finished ext4 image into EROFS, compressed with lz4hc in 16 KB blocks,
+then compares every file with the ext4 image: contents, owner, mode, time and
+SELinux label. It prints `EROFS_SAME` and `EROFS_OK`, and needs root.
+
+```sh
+tools/make-erofs.sh <lineage tree> system-gapps.img system-gapps-erofs.img
+```
+
+Only the 5.10 kernel can mount the result; 4.19 has no EROFS. The fstab lines
+come from `kernel/5.10/tools/pack-boot.sh` and
+`vendor/scripts/apply-kernel-510.sh`.
+
+| | ext4 | EROFS |
+|---|---|---|
+| system (GApps) | 3420 MB | 2025 MB |
+| vendor | 428 MB | 211 MB |
+
+Startup takes the same time. The update package gets larger, because EROFS data
+is already compressed and the package cannot compress it as well.
+
+The kernel logs `EXPERIMENTAL big pcluster feature in use` for each image. That
+is the 16 KB block size; every file reads back correctly on the phone.
+
+## make-empty-product.sh: the product image for our packages
+
+A 1 MB ext4 image with only a `build.prop`. KompaktOS keeps its product files in
+`/system/product` and never mounts the partition (`skip_mount.cfg`), and Mudita's
+image takes about 100 MB of every package. MuditaOS updates write their own
+product again.
+
+```sh
+tools/make-empty-product.sh product.img
+```

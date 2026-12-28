@@ -25,7 +25,7 @@ done
 cat "$H" > "$V/lib64/hw/hwcomposer.mt6761.so"
 
 python3 - "$V" <<'EOF'
-import glob, re, sys
+import glob, json, re, sys
 V = sys.argv[1]
 
 def edit(path, fn):
@@ -67,6 +67,26 @@ edit(f'{V}/lib/modules/modules.load', lambda s: ''.join(
 edit(f'{V}/etc/powercontable.xml', lambda s: s.replace(
     '/proc/perfmgr/boost_ctrl/eas_ctrl/perf_ta_uclamp_min', '/dev/cpuctl/top-app/cpu.uclamp.min'))
 
+# System and vendor may be EROFS (tools/make-erofs.sh) or ext4: init tries the lines in order.
+def erofs(s):
+    return re.sub(r'(?m)^((?:system|vendor) /(?:system|vendor) )ext4( ro .*\n)(?!(?:system|vendor) \S+ erofs)',
+                  r'\1ext4\2\1erofs\2', s)
+edit(f'{V}/etc/fstab.mt6761', erofs)
+
+# 5.10 has no schedtune. The vendor's profiles put every app in schedtune groups, so none reached the
+# cpu groups the boost acts on. Without these entries Android's own profiles apply, which use cpuctl.
+def no_schedtune(s):
+    d = json.loads(s)
+    for k in ('Attributes', 'Profiles'):
+        d[k] = [x for x in d[k] if 'schedtune' not in json.dumps(x) and 'STune' not in json.dumps(x)]
+    return json.dumps(d, indent=2) + '\n'
+if 'schedtune' in open(f'{V}/etc/task_profiles.json').read():
+    edit(f'{V}/etc/task_profiles.json', no_schedtune)
+edit(f'{V}/etc/cgroups.json', lambda s: s if 'schedtune' not in s else json.dumps({'Cgroups': [
+    {'Controller': 'cpu', 'Path': '/dev/cpuctl', 'Mode': '0755', 'UID': 'system', 'GID': 'system'}]}, indent=2) + '\n')
+for f in glob.glob(f'{V}/etc/init/*.rc'):
+    edit(f, lambda s: s.replace('writepid /dev/stune/', 'writepid /dev/cpuctl/'))
+
 # 5.10's paths, with the types the policy gives 4.19's
 P = '/devices/platform/'
 I2C = P + '11016000.i2c5/i2c-5/5-0034/'
@@ -95,5 +115,7 @@ EOF
 if grep -rnE '(fpsgo|mt6357-accdet|trace_mmstat|meink)\.ko' "$V"/etc/init | grep -v '#'; then echo "4.19 modules still loaded"; exit 1; fi
 grep -c 'modprobe.*\(pvrsrvkm\|meink_hal\|kompakt_eink\|meink_loader\)\.ko$' "$V/etc/init/hw/init.project.rc" | grep -qx 4 || { echo "rc: modprobe lines"; exit 1; }
 grep -q sched_util_clamp_min_rt_default "$V/etc/init/hw/init.project.rc" || { echo "rc: real-time clamp"; exit 1; }
+[ "$(grep -cE '^(system|vendor) /(system|vendor) erofs ro ' "$V/etc/fstab.mt6761")" = 2 ] || { echo "fstab: erofs lines"; exit 1; }
+if grep -l schedtune "$V/etc/task_profiles.json" "$V/etc/cgroups.json"; then echo "schedtune profiles left"; exit 1; fi
 grep -q '/dev/cpuctl/top-app/cpu.uclamp.min' "$V/etc/powercontable.xml" || { echo "powercontable.xml: launch boost"; exit 1; }
 echo "APPLY_KERNEL_510_OK $REL"

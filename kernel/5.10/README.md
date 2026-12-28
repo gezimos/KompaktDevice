@@ -22,7 +22,8 @@ TOOLCHAIN=<clang-r416183b> MODS=kernel/mudita/k510-modules \
 kernel/5.10/hwc/build.sh <android ndk dir>
 ```
 
-The config is `gki_defconfig`, MediaTek's `k61v1_64_bsp_k510_defconfig`, then `kompakt.config`. In-tree drivers are
+The config is `gki_defconfig`, MediaTek's `k61v1_64_bsp_k510_defconfig`, `kompakt.config`, then `size.config`, which keeps
+the boot image under 32 MB. In-tree drivers are
 built in, as on 4.19. The GPU, connectivity and e-ink drivers are modules.
 
 ## Test boot
@@ -47,8 +48,16 @@ KERNEL510=out510 HWC510=<hwcomposer.mt6761.so> vendor/scripts/build-vendor.sh <b
 ```
 
 This puts the modules, the composer and the SELinux labels into the vendor image, and nothing loads from `/data`. The
-image is 8 MiB larger, and the 4.19 kernel does not run on it. The script has run on the 1.2 vendor files; no image
-from it has been signed or booted.
+image is 8 MiB larger, and the 4.19 kernel does not run on it. KompaktOS 1.5's test
+vendor image is made with it and runs on the phone, as ext4 and as EROFS (`tools/make-erofs.sh`).
+
+```sh
+kernel/5.10/tools/pack-boot.sh <lineage tree> out510 <KompaktOS boot.img> <stock dtbo.img> <lk.img> boot.img dtbo.img
+```
+
+`pack-boot.sh` makes the boot image and dtbo that go with that vendor image. It keeps KompaktOS's recovery, swaps in
+the kernel, the dtb and the e-ink modules, and stops if the bootloader could not apply the dtbo. The boot image, dtbo and
+vendor image only work together.
 
 ## Patches
 
@@ -168,7 +177,7 @@ Two boot orders matter:
 
 ## Open
 
-- Not tested: SD card, headset calls, wireless charging, a weak battery.
+- Not tested: headset calls, wireless charging, a weak battery.
 - Deep idle is not entered. SODI and SODI3 are.
 - About 2 in 5 boots log a blocked EMI MPU read by the connectivity chip at `0x80000000`. It is harmless.
 - `/proc/mtk_usb` and `MAINAF` are registered twice, which logs a warning at boot.
