@@ -1,0 +1,536 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:34:38 -0800
+Subject: [PATCH] misc: mudita: eink: no shadow mode
+
+Shadow mode let meink draw and checked every image, waveform and
+refresh it sent against what the open driver would have sent, reading
+meink's live objects and tapping the HAL's writes. The open driver
+draws on its own since 1.4; with meink going, the check has nothing to
+compare against. The tap goes with it.
+---
+ drivers/misc/mudita/eink_loader/eink_hal.h    |   1 -
+ .../misc/mudita/eink_loader/eink_spi_hal.c    |  22 --
+ .../misc/mudita/eink_loader/kompakt_eink.c    | 347 +-----------------
+ .../misc/mudita/eink_loader/kompakt_eink.h    |   2 -
+ drivers/misc/mudita/eink_loader/loader.c      |   5 -
+ 5 files changed, 11 insertions(+), 366 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/eink_hal.h b/drivers/misc/mudita/eink_loader/eink_hal.h
+index 71c6f3778..7aeb4156c 100644
+--- a/drivers/misc/mudita/eink_loader/eink_hal.h
++++ b/drivers/misc/mudita/eink_loader/eink_hal.h
+@@ -79,7 +79,6 @@ int eink_powerUpSequence(struct EinkHal* const hw);
+ int eink_powerDownSequence(struct EinkHal* const hw);
+ 
+ void eink_aod_exit_begin(void);
+-void eink_set_tap(void (*w)(const void *, unsigned int), void (*r)(const void *, unsigned int));
+ void eink_aod_exit_end(void);
+ 
+ int eink_write(struct EinkHal* hw, void* buf, unsigned int size);
+diff --git a/drivers/misc/mudita/eink_loader/eink_spi_hal.c b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+index a22dfac45..915df8ce8 100644
+--- a/drivers/misc/mudita/eink_loader/eink_spi_hal.c
++++ b/drivers/misc/mudita/eink_loader/eink_spi_hal.c
+@@ -107,16 +107,6 @@ static void eink_trace(const char *dir, const void *buf, unsigned int size)
+ static int panel_on = 1;
+ static int suppress_pof;
+ 
+-/* Kompakt: the open driver's shadow mode sees every command as the panel driver sent it. */
+-static void (*eink_tap_w)(const void *buf, unsigned int size);
+-static void (*eink_tap_r)(const void *buf, unsigned int size);
+-
+-void eink_set_tap(void (*w)(const void *, unsigned int), void (*r)(const void *, unsigned int))
+-{
+-    WRITE_ONCE(eink_tap_w, w);
+-    WRITE_ONCE(eink_tap_r, r);
+-}
+-EXPORT_SYMBOL(eink_set_tap);
+ static unsigned char conf_cmd[8];
+ static unsigned int  conf_len;
+ 
+@@ -1345,12 +1335,6 @@ int eink_write(struct EinkHal* hw, void* buf, unsigned int size)
+     }
+ 
+     eink_trace("w", buf, size);
+-    {
+-        void (*tap)(const void *, unsigned int) = READ_ONCE(eink_tap_w);
+-
+-        if (tap)
+-            tap(buf, size);
+-    }
+     {
+         const unsigned char *b = buf;
+ 
+@@ -1441,12 +1425,6 @@ int eink_read(struct EinkHal* hw, void* buf, unsigned int size)
+     retVal = spi_read(spi, buf, size);
+     if (retVal >= 0)
+         eink_trace("r", buf, size);
+-    if (retVal >= 0) {
+-        void (*tap)(const void *, unsigned int) = READ_ONCE(eink_tap_r);
+-
+-        if (tap)
+-            tap(buf, size);
+-    }
+     return retVal;
+ }
+ EXPORT_SYMBOL(eink_read);
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index a5003eebc..3faa8d6c6 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -9,10 +9,8 @@
+  *
+  * driver= (or /metadata/kompakt/eink) picks the mode:
+  *   meink   nothing registered, meink draws as before
+- *   shadow  meink draws; every image, waveform and refresh it sends is
+- *           checked against what this driver would have sent
+  *   open    this driver draws; if it cannot start, meink starts instead
+- * A boot in shadow or open mode that never completes falls back to meink.
++ * A boot in open mode that never completes falls back to meink.
+  * See docs/E-inkdriver.md.
+  */
+ 
+@@ -54,12 +52,12 @@ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);	/*
+ #define WF_BLOB         (70 * WF_REC)
+ #define WF_STOCK_CRC    0x81560321
+ 
+-enum { KD_MEINK, KD_SHADOW, KD_OPEN };
+-static const char * const kd_mode_name[] = { "meink", "shadow", "open" };
++enum { KD_MEINK, KD_OPEN };
++static const char * const kd_mode_name[] = { "meink", "open" };
+ 
+ static char driver[16] = "meink";
+ module_param_string(driver, driver, sizeof(driver), 0444);
+-MODULE_PARM_DESC(driver, "meink, shadow or open; /metadata/kompakt/eink wins");
++MODULE_PARM_DESC(driver, "meink or open; /metadata/kompakt/eink wins");
+ 
+ static int kd_mode;                     /* what this boot runs */
+ 
+@@ -208,8 +206,8 @@ static size_t kd_elf_find(const u8 *buf, size_t size, const char *name, size_t m
+ 
+ /*
+  * Read meink.ko and take its table, gamma curves, pictures and temperature
+- * correction. keep: store them for the open driver; else only compare them
+- * with meink's memory (shadow mode). 0 or why not.
++ * correction for the open driver, comparing them with meink's memory. keep: store
++ * them. 0 or why not.
+  */
+ static const char *kd_file_load(int keep)
+ {
+@@ -283,8 +281,8 @@ static const char *kd_file_load(int keep)
+ /* --------------------------------------------------------- the boot flag */
+ 
+ /*
+- * /metadata/kompakt_eink holds the mode; kompakt_eink_boot counts the shadow
+- * or open boots in a row that did not reach boot completed (init writes
++ * /metadata/kompakt_eink holds the mode; kompakt_eink_boot counts the open
++ * boots in a row that did not reach boot completed (init writes
+  * boot_ok there). The mode turns to meink at KD_UNFINISHED_MAX of them.
+  * Files are touched from a work item, in the kernel's own context.
+  */
+@@ -2188,8 +2186,6 @@ static void op_lut_end(int changed)
+     mutex_unlock(&kd.session);
+ }
+ 
+-static void shadow_frame(const void *argb);
+-
+ /* The table and pictures the open driver draws with, for the loader's rewrites. */
+ static u8 *op_lut(void)
+ {
+@@ -2272,328 +2268,12 @@ static const struct kompakt_eink_ops kd_ops_open = {
+     .stale = op_stale,
+ };
+ 
+-static const struct kompakt_eink_ops kd_ops_shadow = {
+-    .is_open = op_is_open,
+-    .shadow_frame = shadow_frame,
+-};
+-
+ const struct kompakt_eink_ops *kompakt_eink_get_ops(void)
+ {
+-    switch (kd_mode) {
+-    case KD_OPEN: return &kd_ops_open;
+-    case KD_SHADOW: return &kd_ops_shadow;
+-    default: return NULL;
+-    }
++    return kd_mode == KD_OPEN ? &kd_ops_open : NULL;
+ }
+ EXPORT_SYMBOL_GPL(kompakt_eink_get_ops);	/* 5.10: symbol_get takes GPL exports only */
+ 
+-/* ---------------------------------------------------------------- shadow */
+-
+-/*
+- * meink draws. Each image it sends is checked against meink's own buffers
+- * at that moment: the grey frame it took (the triple buffer's read slot) and
+- * its dithered copy. This driver's packing of them must give the bytes sent,
+- * its dither of the frame must give meink's copy, and the frame must be one
+- * this driver converted the same way from what mtkfb handed over.
+- */
+-#define SH_CRCS   64                    /* checksums of the frames converted here */
+-#define SH_EVERY  50
+-
+-/* meink objects: the handle's display and render, their fields */
+-#define MH_DISPLAY      0x00
+-#define MH_RENDER       0x08
+-#define MD_IMAGE        0x88
+-#define MD_WAVEFORM     0x90
+-#define MD_REFRESH      0x94
+-#define MR_DITHER_TYPE  0x34
+-#define MR_DITHER_PARAM 0x38
+-#define MR_DITHERED     0x260
+-#define MR_TRIPLE       0x268
+-#define MT_READ         0x28            /* the slot the consumer is drawing */
+-
+-static struct {
+-    u32 crc[SH_CRCS];                   /* the frames converted here, newest at head */
+-    unsigned int head, count;
+-    u32 pic_crc[4];
+-    u8 pic_lut[256];                    /* the 8-bit table pic_crc was made with */
+-    u8 *grey;                           /* conversion scratch, mtkfb's thread */
+-    u8 *dith, *pack, *pic;              /* the work's scratch */
+-    spinlock_t lock;
+-    struct work_struct work;
+-    int busy;
+-    /* the job: one image meink sent, with meink's buffers and state at that moment */
+-    u8 *job;
+-    unsigned int job_len;
+-    u8 *raw, *cached;
+-    u8 job_t[4][256];
+-    int job_bypass4, job_dither_type, job_dither_param;
+-    u8 temp;
+-    /* counts */
+-    unsigned int images, raw_ok, dith_ok, clears, differ, skipped;
+-    unsigned int dither_checks, dither_ok;
+-    unsigned int conv_ok, conv_unknown;
+-    unsigned int luts, luts_ok, refreshes, refreshes_ok, tables, tables_ok;
+-    unsigned int logged;
+-} sh;
+-
+-extern void eink_set_tap(void (*w)(const void *, unsigned int), void (*r)(const void *, unsigned int));
+-
+-static void **sh_drv;                   /* &g_einkDrv, meink's handle once its init ran */
+-
+-static u8 *sh_display(void)
+-{
+-    u8 *h = READ_ONCE(*sh_drv);
+-
+-    return h ? READ_ONCE(*(u8 **)(h + MH_DISPLAY)) : NULL;
+-}
+-
+-static u8 *sh_render(void)
+-{
+-    u8 *h = READ_ONCE(*sh_drv);
+-
+-    return h ? READ_ONCE(*(u8 **)(h + MH_RENDER)) : NULL;
+-}
+-
+-/* Build our tables from meink's settings and check them against its own. */
+-static int sh_tables(void)
+-{
+-    u8 *display = sh_display(), *img;
+-    int same;
+-
+-    if (!display)
+-        return -1;
+-    img = *(u8 **)(display + MD_IMAGE);
+-    if (!img)
+-        return -1;
+-    mutex_lock(&ki_mutex);
+-    ki.contrast = img[0x400];
+-    ki.brightness = img[0x401];
+-    ki.gamma = *(int *)(img + 0x404);
+-    if (ki.gamma < -1 || ki.gamma > 6)
+-        ki.gamma = -1;
+-    ki_build();
+-    same = !memcmp(ki.t, img, sizeof(ki.t));
+-    mutex_unlock(&ki_mutex);
+-    sh.tables++;
+-    if (same)
+-        sh.tables_ok++;
+-    else if (sh.logged++ < 40)
+-        pr_warn("kompakt-eink: shadow: grey tables differ (contrast %u brightness %u gamma %d)\n",
+-                img[0x400], img[0x401], *(int *)(img + 0x404));
+-    return 0;
+-}
+-
+-/* The frame mtkfb hands meink: convert it as this driver would and keep its checksum. */
+-static void shadow_frame(const void *argb)
+-{
+-    unsigned long flags;
+-    u32 c;
+-
+-    if (sh_tables())
+-        return;
+-    mutex_lock(&ki_mutex);
+-    kd_grey(argb, sh.grey, ki.sum);
+-    mutex_unlock(&ki_mutex);
+-    c = crc32_le(0, sh.grey, KD_PIXELS);
+-    spin_lock_irqsave(&sh.lock, flags);
+-    sh.head = (sh.head + 1) % SH_CRCS;
+-    sh.crc[sh.head] = c;
+-    if (sh.count < SH_CRCS)
+-        sh.count++;
+-    spin_unlock_irqrestore(&sh.lock, flags);
+-}
+-
+-static unsigned int sh_bpp(void)
+-{
+-    return sh.job[1] == 0 ? 1 : sh.job[1] == 1 ? 2 : 4;
+-}
+-
+-/* Bytes that differ between our packing of grey and what meink sent, and the first of them. */
+-static unsigned int sh_diff(const u8 *grey, unsigned int *first)
+-{
+-    unsigned int n = sh.job_len - 2, i, d = 0;
+-
+-    kd_pack(grey, sh.pack, sh_bpp(), (const u8 (*)[256])sh.job_t, sh.job_bypass4);
+-    *first = n;
+-    for (i = 0; i < n; i++)
+-        if (sh.pack[i] != sh.job[2 + i]) {
+-            if (*first == n)
+-                *first = i;
+-            d++;
+-        }
+-    return d;
+-}
+-
+-static int sh_known(u32 c)
+-{
+-    unsigned long flags;
+-    unsigned int k;
+-    int found = 0;
+-
+-    spin_lock_irqsave(&sh.lock, flags);
+-    for (k = 0; k < sh.count && !found; k++)
+-        found = sh.crc[(sh.head + SH_CRCS - k) % SH_CRCS] == c;
+-    spin_unlock_irqrestore(&sh.lock, flags);
+-    for (k = 0; k < 4 && !found; k++)
+-        found = sh.pic_crc[k] == c;
+-    return found;
+-}
+-
+-static void sh_work_fn(struct work_struct *w)
+-{
+-    const u8 *px = sh.job + 2;
+-    unsigned int n = sh.job_len - 2, rb = n / 480, dr, dc, fr, fc, i, p;
+-    u32 c;
+-
+-    sh.images++;
+-    if (!memchr_inv(px, 0xff, n) || !memchr_inv(px, 0x00, n)) {
+-        sh.clears++;
+-        goto summary;
+-    }
+-
+-    /* Packing: the frame meink took, plain or dithered, must pack to what it sent. */
+-    dr = sh_diff(sh.raw, &fr);
+-    dc = sh.job_dither_type ? sh_diff(sh.cached, &fc) : UINT_MAX;
+-    if (dr == 0) {
+-        sh.raw_ok++;
+-    } else if (dc == 0) {
+-        sh.dith_ok++;
+-    } else {
+-        sh.differ++;
+-        if (sh.logged++ < 40)
+-            pr_warn("kompakt-eink: shadow: image %u (depth %u, dither %d/%d) packs differently: frame %u bytes (first row %u byte %u), dithered %u\n",
+-                    sh.images, sh.job[1], sh.job_dither_type, sh.job_dither_param,
+-                    dr, fr / rb, fr % rb, dc == UINT_MAX ? 0 : dc);
+-    }
+-
+-    /* Dither: ours of meink's frame must be meink's dithered copy. */
+-    if (sh.job_dither_type && dc == 0) {
+-        sh.dither_checks++;
+-        kd_dither(sh.raw, sh.dith, (s16)sh.job_dither_param);
+-        if (!memcmp(sh.dith, sh.cached, KD_PIXELS)) {
+-            sh.dither_ok++;
+-        } else if (sh.logged++ < 40) {
+-            for (i = 0; i < KD_PIXELS && sh.dith[i] == sh.cached[i]; i++)
+-                ;
+-            pr_warn("kompakt-eink: shadow: image %u dithers differently from pixel %u (x %u y %u), threshold %d\n",
+-                    sh.images, i, i % KD_W, i / KD_W, sh.job_dither_param);
+-        }
+-    }
+-
+-    /* Conversion: meink's frame must be one converted here, or a picture. */
+-    if (memcmp(sh.pic_lut, sh.job_t[3], 256)) {
+-        u8 sum[766];
+-
+-        for (p = 0; p < ARRAY_SIZE(sum); p++)
+-            sum[p] = sh.job_t[3][p / 3];
+-        for (p = 0; p < 4; p++) {
+-            kd_grey((const u32 *)meink_pic[p], sh.pic, sum);
+-            sh.pic_crc[p] = crc32_le(0, sh.pic, KD_PIXELS);
+-        }
+-        memcpy(sh.pic_lut, sh.job_t[3], 256);
+-    }
+-    c = crc32_le(0, sh.raw, KD_PIXELS);
+-    if (sh_known(c))
+-        sh.conv_ok++;
+-    else
+-        sh.conv_unknown++;
+-
+-summary:
+-    if (sh.images % SH_EVERY == 0)
+-        pr_info("kompakt-eink: shadow: %u images: packing %u frame + %u dithered, %u clear, %u differ, %u skipped; dither %u/%u; conversion %u matched, %u unknown; waveforms %u/%u, refreshes %u/%u, tables %u/%u\n",
+-                sh.images, sh.raw_ok, sh.dith_ok, sh.clears, sh.differ, sh.skipped,
+-                sh.dither_ok, sh.dither_checks, sh.conv_ok, sh.conv_unknown,
+-                sh.luts_ok, sh.luts, sh.refreshes_ok, sh.refreshes, sh.tables_ok, sh.tables);
+-    WRITE_ONCE(sh.busy, 0);
+-}
+-
+-/* The HAL's write tap: every command meink sends, before partial updates rewrite it. */
+-static void sh_tap_write(const void *buf, unsigned int n)
+-{
+-    const u8 *b = buf;
+-    u8 *display = sh_display(), *render = sh_render();
+-
+-    if (!display || !render || n == 0)
+-        return;
+-    if (b[0] == 0x10 && n >= 2 && (n - 2 == KD_PIXELS / 2 || n - 2 == KD_PIXELS / 4 ||
+-                                   n - 2 == KD_PIXELS / 8)) {
+-        u8 *img = *(u8 **)(display + MD_IMAGE);
+-        u8 *tb = *(u8 **)(render + MR_TRIPLE);
+-        u8 *raw = tb ? *(u8 **)(tb + MT_READ) : NULL;
+-        u8 *cached = *(u8 **)(render + MR_DITHERED);
+-
+-        if (READ_ONCE(sh.busy) || !img || !raw || !cached) {
+-            sh.skipped++;
+-            return;
+-        }
+-        WRITE_ONCE(sh.busy, 1);
+-        /* meink's frame and dithered copy stay put while this thread sends them */
+-        memcpy(sh.raw, raw, KD_PIXELS);
+-        memcpy(sh.cached, cached, KD_PIXELS);
+-        memcpy(sh.job, b, n);
+-        sh.job_len = n;
+-        memcpy(sh.job_t, img, sizeof(sh.job_t));
+-        sh.job_bypass4 = img[0x402];
+-        sh.job_dither_type = *(int *)(render + MR_DITHER_TYPE);
+-        sh.job_dither_param = *(int *)(render + MR_DITHER_PARAM);
+-        schedule_work(&sh.work);
+-    } else if (b[0] == 0x21 && n > 2) {
+-        int t = (sh.temp == 0xff ? 8 : sh.temp) + READ_ONCE(*meink_tcorr);
+-        unsigned int band = kd_band(t), g, ok = 0;
+-        static const int effs[5] = { 1, 2, 3, 6, 5 };
+-
+-        sh.luts++;
+-        mutex_lock(&kd_lut_mutex);
+-        for (g = 0; g < 5 && !ok; g++) {
+-            const u8 *rec = meink_lut + band * WF_REC + (effs[g] == 1 ? 0 : kd_group_off(effs[g]));
+-
+-            ok = n == rec[0] * 64u + 0x42 && !memcmp(b + 1, rec, n - 1);
+-        }
+-        mutex_unlock(&kd_lut_mutex);
+-        if (ok)
+-            sh.luts_ok++;
+-        else if (sh.logged++ < 40)
+-            pr_warn("kompakt-eink: shadow: waveform upload (%u bytes, temperature %u) is not band %u\n",
+-                    n, sh.temp, band);
+-    } else if (b[0] == 0x12 && n == 10) {
+-        int wf = *(int *)(display + MD_WAVEFORM), rf = *(int *)(display + MD_REFRESH);
+-        u8 m = ((unsigned int)wf < 9 ? kd_wf_nibble[wf] : 0xff) | (rf ? 0x04 : 0) | 0x08;
+-
+-        sh.refreshes++;
+-        if (m == b[1] && !memcmp(b + 2, kd_full, 8))
+-            sh.refreshes_ok++;
+-        else if (sh.logged++ < 40)
+-            pr_warn("kompakt-eink: shadow: refresh %02x, expected %02x\n", b[1], m);
+-    }
+-}
+-
+-static void sh_tap_read(const void *buf, unsigned int n)
+-{
+-    if (n == 1)
+-        sh.temp = *(const u8 *)buf;
+-}
+-
+-static int shadow_start(void)
+-{
+-    sh_drv = (void **)meink_symbol("g_einkDrv", sizeof(void *));
+-    if (!sh_drv)
+-        return -ENOENT;
+-    spin_lock_init(&sh.lock);
+-    INIT_WORK(&sh.work, sh_work_fn);
+-    sh.grey = vzalloc(KD_PIXELS);
+-    sh.dith = vzalloc(KD_PIXELS);
+-    sh.pic = vzalloc(KD_PIXELS);
+-    sh.raw = vzalloc(KD_PIXELS);
+-    sh.cached = vzalloc(KD_PIXELS);
+-    sh.pack = vzalloc(KD_PIXELS / 2);
+-    sh.job = vzalloc(KD_PIXELS / 2 + 2);
+-    if (!sh.grey || !sh.dith || !sh.pic || !sh.raw || !sh.cached || !sh.pack || !sh.job)
+-        return -ENOMEM;
+-    memset(sh.pic_lut, 0xaa, sizeof(sh.pic_lut));
+-    eink_set_tap(sh_tap_write, sh_tap_read);
+-    return 0;
+-}
+-
+ /* ---------------------------------------------------------------- module */
+ 
+ static int kd_pick(const char *s)
+@@ -2632,9 +2312,8 @@ static int __init kd_init(void)
+     if (mode != KD_MEINK) {
+         why = kd_file_load(mode == KD_OPEN);
+         if (why)
+-            pr_err("kompakt-eink: %s; %s\n", why,
+-                   mode == KD_OPEN ? "drawing from meink's memory" : "shadow goes on");
+-        else if (mode == KD_OPEN) {
++            pr_err("kompakt-eink: %s; drawing from meink's memory\n", why);
++        else {
+             unsigned int i;
+ 
+             meink_lut = kd_lut_own;
+@@ -2642,10 +2321,6 @@ static int __init kd_init(void)
+                 meink_pic[i] = kd_pic_own[i];
+         }
+     }
+-    if (mode == KD_SHADOW && shadow_start()) {
+-        kd_meink_this_boot("shadow mode could not start");
+-        mode = KD_MEINK;
+-    }
+     kd_mode = mode;
+     if (mode != KD_MEINK)
+         cfg_run(1);                     /* cleared by boot_ok */
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.h b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+index cb14d1350..ff6bfbeea 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.h
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.h
+@@ -22,8 +22,6 @@ struct kompakt_eink_ops {
+     /* around a rewrite of meink_lut_value; end re-uploads the current waveform */
+     void (*lut_begin)(void);
+     void (*lut_end)(int changed);
+-    /* shadow mode: the frame meink is about to get */
+-    void (*shadow_frame)(const void *argb);
+     /* the table and pictures (0 logo, 1 lock screen, 2 battery flat, 3 power off) the open driver
+      * draws with when it read them from meink.ko; NULL when it uses meink's memory */
+     u8 *(*lut)(void);
+diff --git a/drivers/misc/mudita/eink_loader/loader.c b/drivers/misc/mudita/eink_loader/loader.c
+index d7ab71e8a..ac15d0f7f 100644
+--- a/drivers/misc/mudita/eink_loader/loader.c
++++ b/drivers/misc/mudita/eink_loader/loader.c
+@@ -2796,7 +2796,6 @@ extern void register_eink_refresh_func(void (*func));
+ 
+ static int (*meink_update)(void *ptr);
+ static struct module *meink_update_owner;
+-static void (*kompakt_shadow)(const void *argb);
+ static atomic_t kompakt_powering_down = ATOMIC_INIT(0);
+ static atomic_t kompakt_held;
+ /* Set once, at power-off or reboot: nothing paints after the power-off picture. */
+@@ -3133,8 +3132,6 @@ static int kompakt_update(void *ptr)
+         if (d)
+             ptr = d;
+     }
+-    if (kompakt_shadow)
+-        kompakt_shadow(ptr);
+     ret = meink_update(ptr);
+     latch_hand_ms = ktime_ms_delta(ktime_get(), t);
+     /* Only a frame taken while awake counts as drawn with these settings. */
+@@ -3486,8 +3483,6 @@ static void kompakt_hold_init(void)
+         meink_aod = ops->aod;
+         goto wrap;
+     }
+-    if (ops)
+-        kompakt_shadow = ops->shadow_frame;
+     mod = meink_get();
+     fn = mod ? meink_symbol(mod, "eink_update_screen", 4) : 0;
+     aod = mod ? meink_symbol(mod, "eink_always_on_display", 4) : 0;

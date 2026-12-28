@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:57:45 -0800
+Subject: [PATCH] Kompakt: no initcall_debug, as on 4.19
+
+The reference command line prints every initcall, which slows down the boot
+and fills the log. 4.19 does not do this.
+---
+ arch/arm64/boot/dts/mediatek/mt6761.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6761.dts b/arch/arm64/boot/dts/mediatek/mt6761.dts
+index f41d7e478..06aad6473 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6761.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6761.dts
+@@ -436,7 +436,7 @@ chosen: chosen {
+ transparent_hugepage=never \
+ cgroup.memory=nosocket,nokmem \
+ androidboot.hardware=mt6761 \
+-maxcpus=8 loop.max_part=7 initcall_debug=1 \
++maxcpus=8 loop.max_part=7 \
+ firmware_class.path=/vendor/firmware kvm-arm.mode=none";
+ 		kaslr-seed = <0 0>;
+ 	};

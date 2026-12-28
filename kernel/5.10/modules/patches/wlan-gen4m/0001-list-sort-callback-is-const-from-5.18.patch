@@ -1,0 +1,13 @@
+Kompakt: android12-5.10 still has the non-const list_sort() callback that mainline changed in 5.18
+
+--- a/os/linux/hif/common/kal_pdma.c	2026-12-18 15:59:06.459453994 -0800
++++ b/os/linux/hif/common/kal_pdma.c	2026-12-18 15:59:06.461806396 -0800
+@@ -2659,7 +2659,7 @@
+ 	return fgRet;
+ }
+ 
+-#if KERNEL_VERSION(5, 10, 70) <= LINUX_VERSION_CODE
++#if KERNEL_VERSION(5, 18, 0) <= LINUX_VERSION_CODE
+ static int kalAmsduTxDCmp(void *prPriv, const struct list_head *prList1,
+ 			  const struct list_head *prList2)
+ #else

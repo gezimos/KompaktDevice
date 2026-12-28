@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:20:28 -0800
+Subject: [PATCH] misc: mediatek: throttling: keep a callback registered before
+ the probe, as 4.19
+
+The flash driver links first and registers before the low-battery and
+battery-percent drivers probe. 4.19 only stored the callback; 5.10
+refused it, so the flash ignored a weak battery.
+---
+ drivers/misc/mediatek/power_throttling/mtk_bp_thl.c |  7 ++-----
+ .../power_throttling/mtk_low_battery_throttling.c   | 13 +++++--------
+ 2 files changed, 7 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/misc/mediatek/power_throttling/mtk_bp_thl.c b/drivers/misc/mediatek/power_throttling/mtk_bp_thl.c
+index f139502de..bebc82c33 100644
+--- a/drivers/misc/mediatek/power_throttling/mtk_bp_thl.c
++++ b/drivers/misc/mediatek/power_throttling/mtk_bp_thl.c
+@@ -60,17 +60,14 @@ void register_bp_thl_notify(
+ 	battery_percent_callback bp_cb,
+ 	BATTERY_PERCENT_PRIO prio_val)
+ {
+-	if (!bp_thl_data) {
+-		pr_info("[%s] bp_thl not init\n", __func__);
+-		return;
+-	}
+-
+ 	if (prio_val >= BPCB_MAX_NUM) {
+ 		pr_info("[%s] prio_val=%d, out of boundary\n", __func__, prio_val);
+ 		return;
+ 	}
+ 
+ 	bpcb_tb[prio_val].bpcb = bp_cb;
++	if (!bp_thl_data)	/* called with the level once this driver probes, as 4.19 */
++		return;
+ 	pr_info("[%s] prio_val=%d\n", __func__, prio_val);
+ 
+ 	if (bp_thl_data->bp_thl_lv == 1) {
+diff --git a/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c b/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c
+index f7c835ca7..8bff207ed 100644
+--- a/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c
++++ b/drivers/misc/mediatek/power_throttling/mtk_low_battery_throttling.c
+@@ -250,14 +250,6 @@ int register_low_battery_notify(low_battery_callback lb_cb,
+ {
+ 	int ret = 2;
+ 
+-	if (!low_bat_thl_data) {
+-		pr_info("[%s] low_bat_thl_data not allocate\n", __func__);
+-		return -EINVAL;
+-	}
+-
+-	if (low_bat_thl_data->isThreeLevel)
+-		ret = 3;
+-
+ 	if (prio_val >= LBCB_MAX_NUM) {
+ 		pr_notice("[%s] prio_val=%d, out of boundary\n",
+ 			  __func__, prio_val);
+@@ -265,6 +257,11 @@ int register_low_battery_notify(low_battery_callback lb_cb,
+ 	}
+ 
+ 	lbcb_tb[prio_val].lbcb = lb_cb;
++	if (!low_bat_thl_data)	/* called with the level once this driver probes, as 4.19 */
++		return ret;
++
++	if (low_bat_thl_data->isThreeLevel)
++		ret = 3;
+ 	pr_info("[%s] prio_val=%d ret=%d\n", __func__, prio_val, ret);
+ 
+ 	if (low_bat_thl_data->low_bat_thl_level && lbcb_tb[prio_val].lbcb) {

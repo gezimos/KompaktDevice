@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 13:09:07 -0800
+Subject: [PATCH] Kompakt: mt6357-accdet declares its wait queue statically
+
+The codec init wakes it even when the probe never ran.
+---
+ sound/soc/codecs/mt6357-accdet.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/sound/soc/codecs/mt6357-accdet.c b/sound/soc/codecs/mt6357-accdet.c
+index e78a2b67a..2c978b00d 100644
+--- a/sound/soc/codecs/mt6357-accdet.c
++++ b/sound/soc/codecs/mt6357-accdet.c
+@@ -168,7 +168,7 @@ static char accdet_log_buf[1280];
+ static bool debug_thread_en;
+ static bool dump_reg;
+ static atomic_t accdet_init_done = ATOMIC_INIT(0);
+-static struct wait_queue_head waitq;
++static DECLARE_WAIT_QUEUE_HEAD(waitq);
+ static struct task_struct *thread;
+ 
+ static u32 button_press_debounce = 0x400;
+@@ -2201,7 +2201,6 @@ static int accdet_probe(struct platform_device *pdev)
+ 	micbias_timer.expires = jiffies + MICBIAS_DISABLE_TIMER;
+ 	timer_setup(&accdet_init_timer, delay_init_timerhandler, 0);
+ 	accdet_init_timer.expires = jiffies + ACCDET_INIT_WAIT_TIMER;
+-	init_waitqueue_head(&waitq);
+ 
+ 	/* Create workqueue */
+ 	accdet->delay_init_workqueue =

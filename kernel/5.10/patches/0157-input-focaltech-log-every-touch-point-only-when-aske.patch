@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:32:18 -0800
+Subject: [PATCH] input: focaltech: log every touch point only when asked
+
+The driver printed a line for every point of every touch report and ignored
+its own fts_log_level switch. Print it at level 2, with the other per-point
+lines. This is KompaktOS's 4.19 patch 0076.
+---
+ drivers/input/touchscreen/FT5446U/focaltech_core.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/input/touchscreen/FT5446U/focaltech_core.c b/drivers/input/touchscreen/FT5446U/focaltech_core.c
+index 83d9c4ad7..d651cb705 100644
+--- a/drivers/input/touchscreen/FT5446U/focaltech_core.c
++++ b/drivers/input/touchscreen/FT5446U/focaltech_core.c
+@@ -828,10 +828,13 @@ static int fts_irq_read_report(struct fts_ts_data *ts_data)
+             if (events[i].area <= 0) events[i].area = 0x09;
+ 
+             event_num++;
++            /* Kompakt: every point only at log level 2, like the [B] lines; it ignored fts_log_level. */
++            if (ts_data->log_level >= 2) {
+ 			FTS_DEBUG("[xyy]P%d(%d, %d)[p:%d,tm:%d] DOWN!",
+ 					  events[i].id, events[i].x,
+ 					  events[i].y, events[i].p,
+ 					  events[i].area);
++            }
+             if (EVENT_DOWN(events[i].flag) && (finger_num == 0)) {
+                 FTS_INFO("abnormal touch data from fw");
+                 return -EIO;

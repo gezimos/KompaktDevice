@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 11:08:32 -0800
+Subject: [PATCH] Kompakt: the Type-C controller starts as the notifiers
+ register, and rt_pd_manager waits for the charger
+
+TCPC_NOTIFIER_LATE_SYNC starts the controller from a late_initcall_sync, which
+for modules runs before it exists: no attach event ever arrived. rt_pd_manager
+gave up with -ENODEV when it probed ahead of the charger.
+---
+ drivers/misc/mediatek/typec/tcpc/inc/tcpci_config.h | 2 +-
+ drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c    | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mediatek/typec/tcpc/inc/tcpci_config.h b/drivers/misc/mediatek/typec/tcpc/inc/tcpci_config.h
+index 5b71e62d8..23a99eb57 100644
+--- a/drivers/misc/mediatek/typec/tcpc/inc/tcpci_config.h
++++ b/drivers/misc/mediatek/typec/tcpc/inc/tcpci_config.h
+@@ -100,7 +100,7 @@
+ #define CONFIG_TCPC_SHUTDOWN_CC_DETACH	1
+ #define CONFIG_TCPC_SHUTDOWN_VBUS_DISABLE	1
+ 
+-#define CONFIG_TCPC_NOTIFIER_LATE_SYNC	1
++#define CONFIG_TCPC_NOTIFIER_LATE_SYNC	0
+ 
+ #define CONFIG_TCPC_NOTIFICATION_NON_BLOCKING	1
+ 
+diff --git a/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c b/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c
+index dfa237ad3..4dba643b1 100755
+--- a/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c
++++ b/drivers/misc/mediatek/typec/tcpc/rt_pd_manager.c
+@@ -630,7 +630,7 @@ static int rt_pd_manager_probe(struct platform_device *pdev)
+ 	rpmd->chg_dev = get_charger_by_name("primary_chg");
+ 	if (!rpmd->chg_dev) {
+ 		dev_notice(rpmd->dev, "%s get chg dev fail\n", __func__);
+-		ret = -ENODEV;
++		ret = -EPROBE_DEFER;
+ 		goto err_get_chg_dev;
+ 	}
+ 

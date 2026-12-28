@@ -1,0 +1,14 @@
+Kompakt: MT6761 has the legacy EMI driver, which plat_priv.c already handles. Without this the
+Wi-Fi buffers get no EMI MPU region of their own and the chip cannot read them, as 4.19 allows
+
+--- a/Kbuild.main
++++ b/Kbuild.main
+@@ -116,7 +116,7 @@
+ $(info $$MTK_COMBO_CHIP is [${MTK_COMBO_CHIP}])
+ $(info $$WLAN_CONNAC3_DEV is [${WLAN_CONNAC3_DEV}])
+ 
+-ifneq ($(CONFIG_MTK_EMI),)
++ifneq ($(CONFIG_MTK_EMI)$(CONFIG_MTK_EMI_LEGACY),)
+ ccflags-y += -DCONFIG_WLAN_MTK_EMI=1
+ endif
+ 

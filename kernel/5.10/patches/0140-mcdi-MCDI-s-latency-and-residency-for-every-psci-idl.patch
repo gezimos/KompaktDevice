@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:43:29 -0800
+Subject: [PATCH] mcdi: MCDI's latency and residency for every psci idle state
+
+Every psci state enters MCDI, which picks the depth itself, but menu chose between
+them on the device tree's residencies: cores went off for 1.2 ms of idle where 4.19
+wants 5 ms on this chip. There are eight states and MCDI's table has six, so the last
+two had an exit latency of 0 and passed any latency request, MCDI's own included.
+---
+ drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c b/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c
+index e8b0a94a4..666286396 100644
+--- a/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c
++++ b/drivers/misc/mediatek/mcdi/platform/mtk_mcdi_state.c
+@@ -180,6 +180,7 @@ static long mcdi_do_work(void *pData)
+ 	int cpu;
+ 	int idx;
+ 	struct cpuidle_driver *drv;
++	struct cpuidle_state *mcdi = &mtk_acao_mcdi_state[0].states[1];
+ 
+ 	cpu = smp_processor_id();
+ 	cpumask_clear(cpu_set_0_mask);
+@@ -197,9 +198,11 @@ static long mcdi_do_work(void *pData)
+ 		pr_info("%s,register cpu idle for cpu %d\n", __func__, cpu);
+ 		drv->states[0].enter = mtk_rgidle_enter;
+ 		drv->states[idx].enter = mtk_mcidle_enter;
+-		drv->states[idx].exit_latency = mtk_acao_mcdi_state[0].states[idx].exit_latency;
+-		drv->states[idx].exit_latency_ns =
+-				mtk_acao_mcdi_state[0].states[idx].exit_latency * NSEC_PER_USEC;
++		/* every state enters MCDI, which picks the depth itself */
++		drv->states[idx].exit_latency = mcdi->exit_latency;
++		drv->states[idx].exit_latency_ns = mcdi->exit_latency * NSEC_PER_USEC;
++		drv->states[idx].target_residency = mcdi->target_residency;
++		drv->states[idx].target_residency_ns = mcdi->target_residency * NSEC_PER_USEC;
+ 	}
+ 		return 0;
+ }

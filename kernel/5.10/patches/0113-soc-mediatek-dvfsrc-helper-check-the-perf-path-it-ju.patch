@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 11:05:11 -0800
+Subject: [PATCH] soc: mediatek: dvfsrc-helper: check the perf path it just got
+
+It checked the HRT path instead, so a failed perf path stayed an error
+pointer and the DDR request store hit icc_set_bw's WARN.
+---
+ drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c b/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c
+index 6582d4503..36f23de49 100644
+--- a/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c
++++ b/drivers/misc/mediatek/dvfsrc/dvfsrc-helper.c
+@@ -543,9 +543,9 @@ static int mtk_dvfsrc_debug_setting(struct mtk_dvfsrc *dvfsrc)
+ 	}
+ 
+ 	dvfsrc->perf_path = of_icc_get(dvfsrc->dev, "icc-perf-bw");
+-	if (IS_ERR(dvfsrc->hrt_path)) {
++	if (IS_ERR(dvfsrc->perf_path)) {
+ 		dev_info(dvfsrc->dev, "get icc-perf_bw fail\n");
+-		dvfsrc->hrt_path = NULL;
++		dvfsrc->perf_path = NULL;
+ 	}
+ 
+ 	dvfsrc->force_opp = dvfsrc_force_opp;

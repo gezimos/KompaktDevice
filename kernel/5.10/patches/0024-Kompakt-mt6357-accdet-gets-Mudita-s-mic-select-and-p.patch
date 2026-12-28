@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 13:17:26 -0800
+Subject: [PATCH] Kompakt: mt6357-accdet gets Mudita's mic select and privacy
+ switch hooks
+
+mic_sel is driven on plug-out and at probe, and the driver exposes irqkey_state
+and cameragpio_state, the files KompaktService reads and writes.
+---
+ sound/soc/codecs/mt6357-accdet.c | 42 ++++++++++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/sound/soc/codecs/mt6357-accdet.c b/sound/soc/codecs/mt6357-accdet.c
+index 2c978b00d..2e526bdb3 100644
+--- a/sound/soc/codecs/mt6357-accdet.c
++++ b/sound/soc/codecs/mt6357-accdet.c
+@@ -64,6 +64,14 @@
+ #define EINT_PLUG_IN			(1)
+ #define EINT_MOISTURE_DETECTED	(2)
+ 
++/* Kompakt: the headset/internal mic select and the privacy switches (irq_key) */
++extern void mic_sel_setlow(void);
++extern void mic_sel_sethigh(void);
++extern int mic_sel_get_gpio(void);
++extern int irq_key_state;
++extern int camera_gpio_state;
++extern int camera_gpio_ctl(int on_off);
++
+ struct mt63xx_accdet_data {
+ 	u32 base;
+ 	struct snd_soc_card card;
+@@ -504,6 +512,29 @@ static ssize_t state_show(struct device_driver *ddri, char *buf)
+ 	return strlen(buf);
+ }
+ 
++static ssize_t irqkey_state_show(struct device_driver *ddri, char *buf)
++{
++	return sprintf(buf, "%d\n", irq_key_state);
++}
++
++static ssize_t cameragpio_state_show(struct device_driver *ddri, char *buf)
++{
++	return sprintf(buf, "%d\n", camera_gpio_state);
++}
++
++static ssize_t cameragpio_state_store(struct device_driver *ddri,
++				      const char *buf, size_t count)
++{
++	int mode;
++
++	if (kstrtoint(buf, 10, &mode) || mode < 0 || mode > 1)
++		return -EINVAL;
++	camera_gpio_ctl(mode);
++	return count;
++}
++
++static DRIVER_ATTR_RO(irqkey_state);
++static DRIVER_ATTR_RW(cameragpio_state);
+ static DRIVER_ATTR_WO(start_debug);
+ static DRIVER_ATTR_WO(set_reg);
+ static DRIVER_ATTR_RW(dump_reg);
+@@ -516,6 +547,8 @@ static struct driver_attribute *accdet_attr_list[] = {
+ 	&driver_attr_dump_reg,
+ 	&driver_attr_set_headset_mode,
+ 	&driver_attr_state,
++	&driver_attr_irqkey_state,
++	&driver_attr_cameragpio_state,
+ };
+ 
+ static int accdet_create_attr(struct device_driver *driver)
+@@ -844,6 +877,9 @@ static void send_status_event(u32 cable_type, u32 status)
+ 	default:
+ 		pr_info("%s Invalid cableType\n", __func__);
+ 	}
++
++	if (status == 0)	/* after a plug-out the sleeve goes back to ground */
++		mic_sel_sethigh();
+ }
+ 
+ static void multi_key_detection(u32 cur_AB)
+@@ -1205,6 +1241,11 @@ static inline void check_cable_type(void)
+ 	case PLUG_OUT:
+ 		if (cur_AB == ACCDET_STATE_AB_00) {
+ 			mutex_lock(&accdet->res_lock);
++			if (mic_sel_get_gpio() > 0)
++				mic_sel_setlow();
++			else
++				mic_sel_sethigh();
++			msleep(20);
+ 			if (accdet->eint_sync_flag) {
+ 				accdet->cable_type = HEADSET_NO_MIC;
+ 				accdet->accdet_status = HOOK_SWITCH;
+@@ -2020,6 +2061,7 @@ static int accdet_probe(struct platform_device *pdev)
+ 	accdet->pdev = pdev;
+ 	accdet->card.dev = &pdev->dev;
+ 	accdet->card.owner = THIS_MODULE;
++	mic_sel_sethigh();
+ 	ret = snd_soc_of_parse_card_name(&accdet->card, "accdet-name");
+ 	if (ret) {
+ 		dev_dbg(&pdev->dev, "Error: Parse card name failed (%d)\n",

@@ -19,9 +19,10 @@ table = struct.pack('>8I', MAGIC, total, HDR, ENT, 1, HDR, PAGE, 0)
 table += struct.pack('>8I', len(fdt), off, 0, 0, 0, 0, 0, 0)
 table += fdt
 
-tail = ref[r_total:]
+tail = ref[r_total:].rstrip(b'\0')            # the cert, without the zeros to the partition end
 img = table + tail
-img += b'\0' * max(0, len(ref) - len(img))
+assert len(img) <= len(ref), 'image larger than the partition'
+img += b'\0' * (len(ref) - len(img))
 
 open(sys.argv[3], 'wb').write(img)
 

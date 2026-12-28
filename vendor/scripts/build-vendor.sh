@@ -14,6 +14,9 @@
 # together with the vendor's.
 # EDITION=usa with STAGE=<usa stage> (make-usa-vendor.sh) names the image
 # vendor-<build number>-usa.img.
+# KERNEL510=<out dir> HWC510=<hwcomposer.mt6761.so> builds it for the 5.10 kernel instead
+# (apply-kernel-510.sh, with a stage of its own); the 4.19 loader and HAL are then replaced, so
+# IMAGE_LOADER_MATCH and IMAGE_HAL_MATCH say NO.
 # LINEAGE must have built android.hardware.light-service.kompakt (KompaktOS
 # patch hardware_lineage_interfaces/0001): m android.hardware.light-service.kompakt
 BN=${1:?usage: build-vendor.sh <build number>}
@@ -70,6 +73,12 @@ for p in ('lib/modules/meink_hal.ko', 'lib/modules/meink_loader.ko', 'lib/module
         sys.exit('GATE_LABEL_LOST ' + p)
 PY
 
+# the 5.10 kernel's modules are larger than 4.19's: 8 MiB more
+BLOCKS=100852 PART=419803136
+if [ -n "${KERNEL510:-}" ]; then
+  bash $HERE/vendor/scripts/apply-kernel-510.sh $V $KERNEL510 $HWC510
+  BLOCKS=102868 PART=428191744
+fi
 # gate: policy compiles as init compiles it
 bash $HERE/vendor/scripts/check-vendor-policy.sh $V $SYS $L || { echo GATE_POLICY_DOES_NOT_COMPILE; exit 1; }
 
@@ -95,9 +104,9 @@ PY
 rm -f $IMG
 # the system mke2fs: AOSP's drops the SELinux labels
 /usr/sbin/mke2fs -q -t ext4 -b 4096 -O ^has_journal,^metadata_csum,^64bit,^resize_inode -m 0 \
-  -N 2245 -d $V $IMG 100852
+  -N 2245 -d $V $IMG $BLOCKS
 PATH=$L/out/host/linux-x86/bin:$PATH $AVB add_hashtree_footer \
-  --image $IMG --partition_name vendor --partition_size 419803136 \
+  --image $IMG --partition_name vendor --partition_size $PART \
   --salt 65aced7271cad1e1a596ceafde6e37ea8fd3dae2bb8f0e5151723d900462d45f \
   --hash_algorithm sha256 --fec_num_roots 2
 

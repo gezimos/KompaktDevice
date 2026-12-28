@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 12:24:48 -0800
+Subject: [PATCH] Kompakt: camera ISP interrupts follow the device tree trigger
+
+request_irq() forced IRQF_TRIGGER_HIGH over the level-low DT trigger, so the
+line read as asserted and the handler ran before ISP_probe set up its wait queue.
+---
+ drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
+index c5896ca3e..d364edfe7 100644
+--- a/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
++++ b/drivers/misc/mediatek/cameraisp/src/isp_3/camera_isp_3_m.c
+@@ -12911,21 +12911,21 @@ static signed int ISP_probe(struct platform_device *pDev)
+ 		if (j == ISP_CAM0_IRQ_IDX) {
+ 			Ret = request_irq(cam_isp_dev->irq[j],
+ 					  (irq_handler_t)ISP_Irq_CAM,
+-					  IRQF_TRIGGER_HIGH, "ISP", NULL);
++					  IRQF_TRIGGER_NONE, "ISP", NULL);
+ 			/* IRQF_TRIGGER_NONE dose not take effect here, real
+ 			 * trigger mode set in dts file
+ 			 */
+ 		} else if (j == ISP_CAMSV0_IRQ_IDX) {
+ 			Ret = request_irq(cam_isp_dev->irq[j],
+ 					  (irq_handler_t)ISP_Irq_CAMSV,
+-					  IRQF_TRIGGER_HIGH, "ISP", NULL);
++					  IRQF_TRIGGER_NONE, "ISP", NULL);
+ 			/* IRQF_TRIGGER_NONE dose not take effect here, real
+ 			 * trigger mode set in dts file
+ 			 */
+ 		} else if (j == ISP_CAMSV1_IRQ_IDX) {
+ 			Ret = request_irq(cam_isp_dev->irq[j],
+ 					  (irq_handler_t)ISP_Irq_CAMSV2,
+-					  IRQF_TRIGGER_HIGH, "ISP", NULL);
++					  IRQF_TRIGGER_NONE, "ISP", NULL);
+ 			/* IRQF_TRIGGER_NONE dose not take effect here, real
+ 			 * trigger mode set in dts file
+ 			 */

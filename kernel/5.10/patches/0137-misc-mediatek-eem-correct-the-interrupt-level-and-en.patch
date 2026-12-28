@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:36:45 -0800
+Subject: [PATCH] misc: mediatek: eem: correct the interrupt level and end the
+ endless waits
+
+The interrupt is active low, as in the device tree and 4.19. The waits for the
+boot voltage and for init01 had no limit, so a wrong voltage hung the boot: give
+up after EEM_LOCKTIME_LIMIT and keep the stock voltages. regulator_get() returns
+an ERR_PTR, and a debug line passed __LINE__ to %s.
+---
+ .../misc/mediatek/eem_v2/common_v4/mtk_eem.c  | 26 ++++++++++++-------
+ 1 file changed, 17 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c b/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c
+index ea9addbdd..fbc526954 100644
+--- a/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c
++++ b/drivers/misc/mediatek/eem_v2/common_v4/mtk_eem.c
+@@ -2191,7 +2191,7 @@ static int eem_buck_get(struct platform_device *pdev)
+ 	int ret = 0;
+ 
+ 	eem_regulator_vproc = regulator_get(&pdev->dev, "vproc");
+-	if (!eem_regulator_vproc) {
++	if (IS_ERR(eem_regulator_vproc)) {
+ 		eem_error("eem_regulator_vproc error\n");
+ 		return -EINVAL;
+ 	}
+@@ -2239,7 +2239,6 @@ void eem_init01(void)
+ 			if (det->ops->get_volt != NULL) {
+ 				det->real_vboot = det->ops->volt_2_eem(det,
+ 					det->ops->get_volt(det));
+-					eem_debug("[Add_EEM] 1.  get_volt(%s) = 0x%08X !\n", __LINE__, det->real_vboot);
+ 
+ #ifdef EEM_AEE_RR_REC
+ 			aee_rr_rec_ptp_vboot(
+@@ -2254,7 +2253,9 @@ void eem_init01(void)
+ #endif
+ 			}
+ 			timeout = 0;
+-			while (det->real_vboot != det->VBOOT) {
++			while (det->real_vboot != det->VBOOT &&
++			       timeout < EEM_LOCKTIME_LIMIT) {
++				udelay(100);
+ 				det->real_vboot = det->ops->volt_2_eem(det,
+ 					det->ops->get_volt(det));
+ 				if (timeout++ % 300 == 0)
+@@ -2263,7 +2264,10 @@ void eem_init01(void)
+ __func__, __LINE__, det->name, det->real_vboot, det->VBOOT);
+ 			}
+ 			/* BUG_ON(det->real_vboot != det->VBOOT); */
+-			WARN_ON(det->real_vboot != det->VBOOT);
++			if (WARN_ON(det->real_vboot != det->VBOOT)) {
++				final_init01_flag = 0;
++				break;
++			}
+ 
+ 			mt_ptp_lock(&flag); /* <-XXX */
+ 			det->ops->init01(det);
+@@ -2283,6 +2287,9 @@ __func__, __LINE__, det->name, det->real_vboot, det->VBOOT);
+ 	 * will impact L to process init01 stage, because L require a
+ 	 * stable 1V for init01.
+ 	 */
++	if (!final_init01_flag)
++		return;
++
+ 	timeout = 0;
+ 	while (1) {
+ 
+@@ -2303,6 +2310,8 @@ __func__, __LINE__, det->name, det->real_vboot, det->VBOOT);
+ 		}
+ 		udelay(100);
+ 		timeout++;
++		if (WARN_ON(timeout > EEM_LOCKTIME_LIMIT))
++			return;
+ 
+ 		if (timeout % 300 == 0)
+ 			eem_debug
+@@ -2357,7 +2366,7 @@ static int eem_probe(struct platform_device *pdev)
+ 	/* set EEM IRQ */
+ 
+ 	/* label_comment */
+-	ret = request_irq(eem_irq_number, eem_isr, IRQF_TRIGGER_HIGH, "eem",
++	ret = request_irq(eem_irq_number, eem_isr, IRQF_TRIGGER_LOW, "eem",
+ 		NULL);
+ 
+ 	if (ret) {
+@@ -3140,6 +3149,9 @@ unsigned int get_efuse_status(void)
+ {
+ 	return eem_checkEfuse;
+ }
++/*
++ * Module driver
++ */
+ #ifndef MODULE
+ /* The thermal driver resets this block, so read it before that probes. */
+ static int __init eem_picachu_init(void)
+@@ -3160,9 +3172,6 @@ static int __init eem_picachu_init(void)
+ subsys_initcall(eem_picachu_init);
+ #endif
+ 
+-/*
+- * Module driver
+- */
+ static int __init eem_init(void)
+ {
+ 	int err = 0;
+@@ -3172,7 +3181,6 @@ static int __init eem_init(void)
+ #endif
+ 
+ #ifdef EEM_NOT_READY
+-
+ 	eem_debug("[Add_EEM] EEM_NOT_READY=%d\n", EEM_NOT_READY);
+ 	return 0;
+ #endif

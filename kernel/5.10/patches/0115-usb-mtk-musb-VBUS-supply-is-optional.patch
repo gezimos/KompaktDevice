@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 11:06:42 -0800
+Subject: [PATCH] usb: mtk-musb: VBUS supply is optional
+
+mt_usb_set_vbus() skips a NULL supply, but devm_regulator_get() never
+returns one: without a supply it hands out the dummy, which the role
+switch then disables unbalanced at init. extcon drives the OTG VBUS.
+---
+ drivers/misc/mediatek/usb20/musb_core.c    | 10 +++++++---
+ drivers/misc/mediatek/usb20/musb_debugfs.c |  2 +-
+ 2 files changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/misc/mediatek/usb20/musb_core.c b/drivers/misc/mediatek/usb20/musb_core.c
+index 886de1036..17527168c 100644
+--- a/drivers/misc/mediatek/usb20/musb_core.c
++++ b/drivers/misc/mediatek/usb20/musb_core.c
+@@ -4808,10 +4808,14 @@ static int musb_probe(struct platform_device *pdev)
+ 	/* assign usb-role-sw */
+ 	otg_sx = &glue->otg_sx;
+ 
+-	otg_sx->vbus = devm_regulator_get(&pdev->dev, "vbus");
++	/* optional: extcon drives the OTG VBUS here */
++	otg_sx->vbus = devm_regulator_get_optional(&pdev->dev, "vbus");
+ 	if (IS_ERR(otg_sx->vbus)) {
+-		dev_info(&pdev->dev, "failed to get vbus\n");
+-		return PTR_ERR(otg_sx->vbus);
++		if (PTR_ERR(otg_sx->vbus) != -ENODEV) {
++			dev_info(&pdev->dev, "failed to get vbus\n");
++			return PTR_ERR(otg_sx->vbus);
++		}
++		otg_sx->vbus = NULL;
+ 	}
+ 
+ 	otg_sx->manual_drd_enabled =
+diff --git a/drivers/misc/mediatek/usb20/musb_debugfs.c b/drivers/misc/mediatek/usb20/musb_debugfs.c
+index 703ccddfa..7dc985bfb 100644
+--- a/drivers/misc/mediatek/usb20/musb_debugfs.c
++++ b/drivers/misc/mediatek/usb20/musb_debugfs.c
+@@ -710,7 +710,7 @@ static int musb_vbus_show(struct seq_file *sf, void *unused)
+ 	struct otg_switch_mtk *otg_sx = &glue->otg_sx;
+ 
+ 	seq_printf(sf, "vbus state: %s\n(echo on/off)\n",
+-		   regulator_is_enabled(otg_sx->vbus) ? "on" : "off");
++		   otg_sx->vbus && regulator_is_enabled(otg_sx->vbus) ? "on" : "off");
+ 
+ 	return 0;
+ }

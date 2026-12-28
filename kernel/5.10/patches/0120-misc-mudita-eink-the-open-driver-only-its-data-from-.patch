@@ -1,0 +1,529 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jackson Goode <54308792+jacksongoode@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:36:12 -0800
+Subject: [PATCH] misc: mudita: eink: the open driver only, its data from
+ meink.ko the file
+
+The open driver no longer attaches to a loaded meink: no meink mode, no
+falling back to it when the driver cannot start, and no boot counter in
+/metadata to decide that. The waveform table, gamma curves, pictures and
+temperature correction come only from /vendor/lib/modules/meink.ko, read
+as a file, so none of meink's code needs to be loaded. Without the
+/metadata files, the VFS namespace import goes too.
+---
+ .../misc/mudita/eink_loader/kompakt_eink.c    | 382 +++---------------
+ 1 file changed, 55 insertions(+), 327 deletions(-)
+
+diff --git a/drivers/misc/mudita/eink_loader/kompakt_eink.c b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+index 3faa8d6c6..ad70399b8 100644
+--- a/drivers/misc/mudita/eink_loader/kompakt_eink.c
++++ b/drivers/misc/mudita/eink_loader/kompakt_eink.c
+@@ -2,15 +2,10 @@
+ /*
+  * Kompakt open e-ink driver for the ED043WC5 (VD1405) panel.
+  *
+- * Takes meink.ko's place in the e-ink callback table: frame conversion, the
+- * waveform upload, the panel command sequences and meink's render state
+- * machine, byte for byte. meink stays loaded: its waveform table and pictures
+- * are read from it, and it is the fallback.
+- *
+- * driver= (or /metadata/kompakt/eink) picks the mode:
+- *   meink   nothing registered, meink draws as before
+- *   open    this driver draws; if it cannot start, meink starts instead
+- * A boot in open mode that never completes falls back to meink.
++ * The e-ink callback table: frame conversion, the waveform upload, the panel
++ * command sequences and the render state machine, as meink.ko does them byte
++ * for byte. meink.ko's waveform table, gamma curves, pictures and temperature
++ * correction are read from the file as data; none of its code runs.
+  * See docs/E-inkdriver.md.
+  */
+ 
+@@ -40,7 +35,6 @@
+ 
+ MODULE_DESCRIPTION("Kompakt open e-ink driver");
+ MODULE_LICENSE("GPL");
+-MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);	/* the /metadata state files */
+ 
+ #define KD_W            480             /* the frame mtkfb hands over, portrait */
+ #define KD_H            800
+@@ -52,24 +46,18 @@ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);	/*
+ #define WF_BLOB         (70 * WF_REC)
+ #define WF_STOCK_CRC    0x81560321
+ 
+-enum { KD_MEINK, KD_OPEN };
+-static const char * const kd_mode_name[] = { "meink", "open" };
+-
+-static char driver[16] = "meink";
+-module_param_string(driver, driver, sizeof(driver), 0444);
+-MODULE_PARM_DESC(driver, "meink or open; /metadata/kompakt/eink wins");
+-
+-static int kd_mode;                     /* what this boot runs */
++/* ------------------------------------------------------ the meink.ko file */
+ 
+-/* ------------------------------------------------------------ meink data */
++/*
++ * The data, read from the module file on the vendor partition. The file is our
++ * vendor's; every offset is checked before it is used.
++ */
++#define MEINK_KO        "/vendor/lib/modules/meink.ko"
+ 
+-static struct module *meink_mod;
+-static const EinkCallbackTable_t *meink_cb;
+-static const u8 *meink_lut;             /* meink_lut_value, rewritten in place by the loader */
+-static const u8 *meink_pic[4];          /* logo, lock screen, battery flat, power off */
+-static u8 kd_gamma[7][256];             /* meink's gamma_lut_25 .. 220 */
+-static int *meink_tcorr;                /* ed043wc5TemperatureCorrection */
+-static int *meink_traw;                 /* ed043wc5LastTemperatureMeasure */
++static u8 *meink_lut;                   /* meink_lut_value, rewritten in place by the loader */
++static u8 *meink_pic[4];                /* logo, lock screen, battery flat, power off */
++static u8 kd_gamma[7][256];             /* gamma_lut_25 .. 220 */
++static int meink_tcorr;                 /* ed043wc5TemperatureCorrection */
+ 
+ static const char * const meink_pic_sym[4] = {
+     "cImageMuditaLogo_map", "cImageMuditaLockScreen_map",
+@@ -77,83 +65,6 @@ static const char * const meink_pic_sym[4] = {
+ };
+ enum { PIC_LOGO, PIC_LOCK, PIC_FLAT, PIC_OFF };
+ 
+-static unsigned long meink_symbol(const char *name, unsigned long min_size)
+-{
+-    struct mod_kallsyms *ks;
+-    unsigned long addr = 0;
+-    unsigned int i;
+-
+-    preempt_disable();
+-    ks = rcu_dereference_sched(meink_mod->kallsyms);
+-    for (i = 0; i < ks->num_symtab; i++) {
+-        const Elf_Sym *sym = &ks->symtab[i];
+-
+-        if (sym->st_size < min_size || strcmp(ks->strtab + sym->st_name, name))
+-            continue;
+-        if (within_module_core(sym->st_value, meink_mod) &&
+-            within_module_core(sym->st_value + min_size - 1, meink_mod))
+-            addr = sym->st_value;
+-        break;
+-    }
+-    preempt_enable();
+-    return addr;
+-}
+-
+-/* Pin meink and find what this driver reads from it; 0 or why not. */
+-static const char *meink_attach(void)
+-{
+-    const u8 * const *gamma;
+-    unsigned int i;
+-
+-    mutex_lock(&module_mutex);
+-    meink_mod = find_module("meink");
+-    if (meink_mod && (meink_mod->state != MODULE_STATE_LIVE || !try_module_get(meink_mod)))
+-        meink_mod = NULL;
+-    mutex_unlock(&module_mutex);
+-    if (!meink_mod)
+-        return "meink is not loaded";
+-
+-    meink_cb = eink_getCallback();
+-    if (!meink_cb || (unsigned long)meink_cb != meink_symbol("meinkCallbacks", sizeof(*meink_cb)))
+-        return "the registered table is not meink's";
+-    meink_lut = (const u8 *)meink_symbol("meink_lut_value", WF_BLOB);
+-    if (!meink_lut)
+-        return "meink_lut_value not found";
+-    if (crc32_le(0, meink_lut, WF_BLOB) != WF_STOCK_CRC)
+-        return "meink_lut_value is not Mudita's";
+-    for (i = 0; i < 4; i++) {
+-        meink_pic[i] = (const u8 *)meink_symbol(meink_pic_sym[i], KD_PIXELS * 4);
+-        if (!meink_pic[i])
+-            return "a picture is missing";
+-    }
+-    gamma = (const u8 * const *)meink_symbol("gamma_lut", 7 * sizeof(void *));
+-    if (!gamma)
+-        return "gamma_lut not found";
+-    for (i = 0; i < 7; i++) {
+-        if (!within_module_core((unsigned long)gamma[i], meink_mod))
+-            return "gamma_lut points outside meink";
+-        memcpy(kd_gamma[i], gamma[i], 256);
+-    }
+-    meink_tcorr = (int *)meink_symbol("ed043wc5TemperatureCorrection", 4);
+-    meink_traw = (int *)meink_symbol("ed043wc5LastTemperatureMeasure", 4);
+-    if (!meink_tcorr || !meink_traw)
+-        return "temperature symbols not found";
+-    return NULL;
+-}
+-
+-/* ------------------------------------------------------ the meink.ko file */
+-
+-/*
+- * The same data, read from the module file on the vendor partition instead of
+- * meink's memory, so the open driver needs nothing of meink at run time. The
+- * file is our vendor's; every offset is still checked before it is used.
+- */
+-#define MEINK_KO        "/vendor/lib/modules/meink.ko"
+-
+-static u8 *kd_lut_own;                  /* the open driver's table; the loader's rewrites land here */
+-static u8 *kd_pic_own[4];
+-static int kd_file_tcorr = -1000;
+-
+ static const char * const kd_gamma_sym[7] = {
+     "gamma_lut_25", "gamma_lut_50", "gamma_lut_75", "gamma_lut_125",
+     "gamma_lut_150", "gamma_lut_200", "gamma_lut_220",
+@@ -204,19 +115,15 @@ static size_t kd_elf_find(const u8 *buf, size_t size, const char *name, size_t m
+     return 0;
+ }
+ 
+-/*
+- * Read meink.ko and take its table, gamma curves, pictures and temperature
+- * correction for the open driver, comparing them with meink's memory. keep: store
+- * them. 0 or why not.
+- */
+-static const char *kd_file_load(int keep)
++/* Read meink.ko and take its table, gamma curves, pictures and temperature correction; 0 or why not. */
++static const char *kd_file_load(void)
+ {
+-    static const char *why;
++    const char *why;
+     void *buf = NULL;
+     size_t size = 0;
+     size_t off;
+-    unsigned int i, same_pics = 0;
+-    int ret, same_lut, same_gamma = 1;
++    unsigned int i;
++    int ret;
+ 
+     ret = kernel_read_file_from_path(MEINK_KO, 0, &buf, 32 << 20, &size, READING_UNKNOWN);
+     if (ret < 0)
+@@ -225,178 +132,51 @@ static const char *kd_file_load(int keep)
+     off = kd_elf_find(buf, size, "meink_lut_value", WF_BLOB);
+     if (!off || crc32_le(0, (u8 *)buf + off, WF_BLOB) != WF_STOCK_CRC)
+         goto out;
+-    if (keep) {
+-        why = "no memory for meink.ko's data";
+-        kd_lut_own = vmalloc(WF_BLOB);
+-        if (!kd_lut_own)
+-            goto out;
+-        memcpy(kd_lut_own, (u8 *)buf + off, WF_BLOB);
+-    }
+-    same_lut = !memcmp((u8 *)buf + off, meink_lut, WF_BLOB);
++    why = "no memory for meink.ko's data";
++    meink_lut = vmalloc(WF_BLOB);
++    if (!meink_lut)
++        goto out;
++    memcpy(meink_lut, (u8 *)buf + off, WF_BLOB);
+     why = "meink.ko has no gamma curves";
+     for (i = 0; i < 7; i++) {
+         size_t g = kd_elf_find(buf, size, kd_gamma_sym[i], 256);
+ 
+         if (!g)
+             goto out;
+-        same_gamma &= !memcmp((u8 *)buf + g, kd_gamma[i], 256);
+-        if (keep)
+-            memcpy(kd_gamma[i], (u8 *)buf + g, 256);
++        memcpy(kd_gamma[i], (u8 *)buf + g, 256);
+     }
+-    why = "meink.ko has no pictures";
+     for (i = 0; i < 4; i++) {
+         size_t pic = kd_elf_find(buf, size, meink_pic_sym[i], KD_PIXELS * 4);
+ 
++        why = "meink.ko has no pictures";
+         if (!pic)
+             goto out;
+-        same_pics += !memcmp((u8 *)buf + pic, meink_pic[i], KD_PIXELS * 4);
+-        if (keep) {
+-            kd_pic_own[i] = vmalloc(KD_PIXELS * 4);
+-            if (!kd_pic_own[i]) {
+-                why = "no memory for meink.ko's data";
+-                goto out;
+-            }
+-            memcpy(kd_pic_own[i], (u8 *)buf + pic, KD_PIXELS * 4);
+-        }
++        why = "no memory for meink.ko's data";
++        meink_pic[i] = vmalloc(KD_PIXELS * 4);
++        if (!meink_pic[i])
++            goto out;
++        memcpy(meink_pic[i], (u8 *)buf + pic, KD_PIXELS * 4);
+     }
++    why = "meink.ko has no temperature correction";
+     off = kd_elf_find(buf, size, "ed043wc5TemperatureCorrection", 4);
+-    if (off)
+-        memcpy(&kd_file_tcorr, (u8 *)buf + off, sizeof(kd_file_tcorr));
+-    pr_info("kompakt-eink: meink.ko file: table %s, gamma %s, %u of 4 pictures the same as meink's memory, correction %d\n",
+-            same_lut ? "same" : "DIFFERS", same_gamma ? "same" : "DIFFERS", same_pics, kd_file_tcorr);
++    if (!off)
++        goto out;
++    memcpy(&meink_tcorr, (u8 *)buf + off, sizeof(meink_tcorr));
++    pr_info("kompakt-eink: table, gamma curves and pictures from meink.ko, correction %d\n", meink_tcorr);
+     why = NULL;
+ out:
+     vfree(buf);
+-    if (why && keep) {
+-        vfree(kd_lut_own);
+-        kd_lut_own = NULL;
++    if (why) {
++        vfree(meink_lut);
++        meink_lut = NULL;
+         for (i = 0; i < 4; i++) {
+-            vfree(kd_pic_own[i]);
+-            kd_pic_own[i] = NULL;
++            vfree(meink_pic[i]);
++            meink_pic[i] = NULL;
+         }
+     }
+     return why;
+ }
+ 
+-/* --------------------------------------------------------- the boot flag */
+-
+-/*
+- * /metadata/kompakt_eink holds the mode; kompakt_eink_boot counts the open
+- * boots in a row that did not reach boot completed (init writes
+- * boot_ok there). The mode turns to meink at KD_UNFINISHED_MAX of them.
+- * Files are touched from a work item, in the kernel's own context.
+- */
+-#define CFG_MODE        "/metadata/kompakt_eink"
+-#define CFG_BOOT        "/metadata/kompakt_eink_boot"
+-#define CFG_WHY         "/metadata/kompakt_eink_fallback"
+-#define KD_UNFINISHED_MAX 2
+-
+-static struct work_struct cfg_work;
+-static int cfg_op;                      /* 0 read at load, 1 mark the boot, 2 boot ok, 3 fall back, 4 note why */
+-static char cfg_mode[16];
+-static int cfg_unfinished;
+-static char cfg_why[96];
+-
+-static ssize_t cfg_read(const char *path, char *buf, size_t n)
+-{
+-    struct file *f = filp_open(path, O_RDONLY, 0);
+-    loff_t pos = 0;
+-    ssize_t r;
+-
+-    if (IS_ERR(f))
+-        return PTR_ERR(f);
+-    r = kernel_read(f, buf, n - 1, &pos);
+-    filp_close(f, NULL);
+-    buf[r > 0 ? r : 0] = '\0';
+-    return r;
+-}
+-
+-static int cfg_write(const char *path, const char *s)
+-{
+-    struct file *f = filp_open(path, O_WRONLY | O_CREAT | O_TRUNC, 0640);
+-    loff_t pos = 0;
+-    ssize_t r;
+-
+-    if (IS_ERR(f))
+-        return PTR_ERR(f);
+-    r = kernel_write(f, s, strlen(s), &pos);
+-    vfs_fsync(f, 0);
+-    filp_close(f, NULL);
+-    return r < 0 ? r : 0;
+-}
+-
+-static void cfg_fn(struct work_struct *w)
+-{
+-    char b[16];
+-    int err = 0;
+-
+-    switch (cfg_op) {
+-    case 0:
+-        if (cfg_read(CFG_MODE, cfg_mode, sizeof(cfg_mode)) <= 0)
+-            cfg_mode[0] = '\0';
+-        cfg_unfinished = 0;
+-        if (cfg_read(CFG_BOOT, b, sizeof(b)) > 0 && b[0] >= '1' && b[0] <= '9')
+-            cfg_unfinished = b[0] - '0';
+-        break;
+-    case 1:
+-        snprintf(b, sizeof(b), "%d\n", cfg_unfinished + 1);
+-        err = cfg_write(CFG_BOOT, b);
+-        break;
+-    case 2:
+-        err = cfg_write(CFG_BOOT, "0\n");
+-        break;
+-    case 3:
+-        err = cfg_write(CFG_MODE, "meink\n");
+-        if (!err)
+-            err = cfg_write(CFG_WHY, cfg_why);
+-        if (!err)
+-            err = cfg_write(CFG_BOOT, "0\n");
+-        break;
+-    case 4:
+-        err = cfg_write(CFG_WHY, cfg_why);
+-        break;
+-    }
+-    if (err)
+-        pr_err("kompakt-eink: %s: error %d\n", cfg_op == 0 ? "read" : "write", err);
+-}
+-
+-static void cfg_run(int op)
+-{
+-    cfg_op = op;
+-    schedule_work(&cfg_work);
+-    flush_work(&cfg_work);
+-}
+-
+-static int boot_ok_set(const char *val, const struct kernel_param *kp)
+-{
+-    /* meink after a failure inside this boot still ends the unfinished count */
+-    if (kd_mode != KD_MEINK || cfg_unfinished) {
+-        cfg_run(2);
+-        cfg_unfinished = 0;
+-        pr_info("kompakt-eink: boot completed in %s mode\n", kd_mode_name[kd_mode]);
+-    }
+-    return 0;
+-}
+-static const struct kernel_param_ops boot_ok_ops = { .set = boot_ok_set };
+-module_param_cb(boot_ok, &boot_ok_ops, NULL, 0200);
+-MODULE_PARM_DESC(boot_ok, "written by init at boot completed");
+-
+-/* This boot runs meink after all; keep it so until someone picks again. */
+-static void kd_fall_back(const char *why)
+-{
+-    pr_err("kompakt-eink: falling back to meink: %s\n", why);
+-    snprintf(cfg_why, sizeof(cfg_why), "%s\n", why);
+-    cfg_run(3);
+-}
+-
+-/* A failure inside this boot, which runs meink now: note why, keep the mode for the next boot. */
+-static void kd_meink_this_boot(const char *why)
+-{
+-    pr_err("kompakt-eink: meink for this boot: %s\n", why);
+-    snprintf(cfg_why, sizeof(cfg_why), "this boot only: %s\n", why);
+-    cfg_run(4);
+-}
+-
+ /* -------------------------------------------------------------- display */
+ 
+ /* meink's Ed043wc5 object: the panel's state as the IC holds it. */
+@@ -1677,7 +1457,7 @@ static int kd_start(void *spi)
+     kr.w = 0;
+     kr.n = 1;
+     kr.r = 2;
+-    kd.temp_corr = kd_file_tcorr > -1000 ? kd_file_tcorr : READ_ONCE(*meink_tcorr);
++    kd.temp_corr = meink_tcorr;
+     kd.temp_real = kd.temp_corr;
+     kd.a2_raw = kd.a2_band = -1;
+ 
+@@ -1751,8 +1531,6 @@ static void kd_stop(void)
+     km.open = 0;
+ }
+ 
+-static int kd_owns;                     /* our table is the registered one */
+-
+ static int cb_init(EinkHndl_t *eink, void *spi)
+ {
+     int ret = kd_start(spi);
+@@ -1769,14 +1547,9 @@ static int cb_init(EinkHndl_t *eink, void *spi)
+         pr_info("kompakt-eink: open driver started\n");
+         return 0;
+     }
+-
+-    /* meink's turn: it initialises the HAL and the panel from scratch. */
+-    pr_err("kompakt-eink: start failed (%d), handing the panel to meink\n", ret);
++    pr_err("kompakt-eink: start failed (%d)\n", ret);
+     kd_stop();
+-    WRITE_ONCE(kd_owns, 0);
+-    eink_registerCallbackTable(meink_cb);
+-    kd_meink_this_boot("the open driver did not start");
+-    return meink_cb->init(eink, spi);
++    return ret;
+ }
+ 
+ static int cb_deinit(EinkHndl_t *eink)
+@@ -2153,7 +1926,7 @@ static const EinkCallbackTable_t kd_table = {
+ 
+ static int op_is_open(void)
+ {
+-    return READ_ONCE(kd_owns);
++    return 1;
+ }
+ 
+ static void op_skip_next_clear(void)
+@@ -2189,12 +1962,12 @@ static void op_lut_end(int changed)
+ /* The table and pictures the open driver draws with, for the loader's rewrites. */
+ static u8 *op_lut(void)
+ {
+-    return kd_lut_own;
++    return meink_lut;
+ }
+ 
+ static u8 *op_picture(int which)
+ {
+-    return (unsigned int)which < 4 ? kd_pic_own[which] : NULL;
++    return (unsigned int)which < 4 ? meink_pic[which] : NULL;
+ }
+ 
+ /* The tone curve, so the loader's dithers see the greys the mode asks for. */
+@@ -2270,68 +2043,23 @@ static const struct kompakt_eink_ops kd_ops_open = {
+ 
+ const struct kompakt_eink_ops *kompakt_eink_get_ops(void)
+ {
+-    return kd_mode == KD_OPEN ? &kd_ops_open : NULL;
++    return &kd_ops_open;
+ }
+ EXPORT_SYMBOL_GPL(kompakt_eink_get_ops);	/* 5.10: symbol_get takes GPL exports only */
+ 
+ /* ---------------------------------------------------------------- module */
+ 
+-static int kd_pick(const char *s)
+-{
+-    int i;
+-
+-    for (i = 0; i < ARRAY_SIZE(kd_mode_name); i++)
+-        if (sysfs_streq(s, kd_mode_name[i]))
+-            return i;
+-    return -1;
+-}
+-
+ static int __init kd_init(void)
+ {
+-    const char *why;
+-    int mode;
+-
+-    INIT_WORK(&cfg_work, cfg_fn);
+-    cfg_run(0);
+-    mode = kd_pick(cfg_mode[0] ? cfg_mode : driver);
+-    if (mode < 0)
+-        mode = KD_MEINK;
+-    if (mode != KD_MEINK && cfg_unfinished >= KD_UNFINISHED_MAX) {
+-        kd_fall_back("the last 2 boots in this mode did not complete");
+-        mode = KD_MEINK;
+-    } else if (mode != KD_MEINK && cfg_unfinished) {
+-        pr_warn("kompakt-eink: the last boot in this mode did not complete, trying it again\n");
+-    }
+-    if (mode != KD_MEINK) {
+-        why = meink_attach();
+-        if (why) {
+-            kd_meink_this_boot(why);
+-            mode = KD_MEINK;
+-        }
+-    }
+-    if (mode != KD_MEINK) {
+-        why = kd_file_load(mode == KD_OPEN);
+-        if (why)
+-            pr_err("kompakt-eink: %s; drawing from meink's memory\n", why);
+-        else {
+-            unsigned int i;
+-
+-            meink_lut = kd_lut_own;
+-            for (i = 0; i < 4; i++)
+-                meink_pic[i] = kd_pic_own[i];
+-        }
+-    }
+-    kd_mode = mode;
+-    if (mode != KD_MEINK)
+-        cfg_run(1);                     /* cleared by boot_ok */
+-    if (mode == KD_OPEN) {
+-        WRITE_ONCE(kd_owns, 1);
+-        eink_registerCallbackTable(&kd_table);
++    const char *why = kd_file_load();
++
++    if (why) {
++        pr_err("kompakt-eink: %s, the panel stays as it is\n", why);
++        return -ENOENT;
+     }
+-    pr_info("kompakt-eink: %s mode (driver=%s, file=%s)\n", kd_mode_name[mode], driver,
+-            cfg_mode[0] ? cfg_mode : "none");
++    eink_registerCallbackTable(&kd_table);
+     return 0;
+ }
+ 
+-/* No exit: it may own the panel or tap the HAL, so it never unloads. */
++/* No exit: it owns the panel, so it never unloads. */
+ module_init(kd_init);
