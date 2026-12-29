@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 15:55:28 +0200
+Subject: [PATCH] power: supply: mtk_battery: the shown percentage steps by 1%
+
+The kernel gauge takes up to 1% off per DIFF_SOC_SETTING of charge used. At
+50 (0.5%) the shown level falls twice as fast as the battery: 89% at a real
+94%, 25% at 50%. 4.19's kernel gauge uses 100.
+---
+ drivers/power/supply/mtk_battery_table.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/mtk_battery_table.h b/drivers/power/supply/mtk_battery_table.h
+--- a/drivers/power/supply/mtk_battery_table.h
++++ b/drivers/power/supply/mtk_battery_table.h
+@@ -76,7 +76,7 @@
+ #define PSEUDO100_EN			1
+ #define PSEUDO100_EN_DIS		0
+ 
+-#define DIFF_SOC_SETTING				50	/* 0.01% */
++#define DIFF_SOC_SETTING				100	/* 0.01% */
+ #define DIFF_BAT_TEMP_SETTING			1
+ #define DIFF_BAT_TEMP_SETTING_C			10
+ #define DISCHARGE_TRACKING_TIME			10
+-- 
+2.43.0
