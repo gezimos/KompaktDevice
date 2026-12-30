@@ -159,6 +159,7 @@ measurements.
 | 0156 | speaker amp mode for the Volume booster (4.19 patch 0073) |
 | 0157, 0158 | quieter kernel log (4.19 patches 0076 and 0075) |
 | 0159 | the shown battery percentage no longer falls twice as fast as the battery |
+| 0160 | the battery shows 100% when the charger is done; it could stay at 95% |
 
 `0125`, `0127`–`0130`, `0146` and `0147` make e-ink faster than on 4.19.
 

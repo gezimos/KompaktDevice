@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 18:30:00 +0200
+Subject: [PATCH] power: supply: mtk_battery: a finished charge shows 100%
+
+The kernel gauge gets FG_INTR_CHR_FULL and does nothing with it. The shown
+level goes up 1% per 1% of charge taken in, so one that started too low, or a
+last step cut short by the end of the charge, stays below 100% for as long as
+the phone is on the charger: 95% with the battery full.
+
+Go to 100% when the charger is done and the voltage is at the full level. The
+once a minute update asks the charger too, for an event that was missed.
+---
+ drivers/power/supply/mtk_battery_algo.c   | 24 ++++++++++++++++++++++
+ drivers/power/supply/mtk_battery_daemon.c | 16 +++++++++++++++
+ 2 files changed, 40 insertions(+)
+
+diff --git a/drivers/power/supply/mtk_battery_algo.c b/drivers/power/supply/mtk_battery_algo.c
+index da20dd6..d15f422 100644
+--- a/drivers/power/supply/mtk_battery_algo.c
++++ b/drivers/power/supply/mtk_battery_algo.c
+@@ -1704,6 +1704,27 @@ void fgr_vbat2_l_int_handler(struct mtk_battery *gm)
+ 		pdata->vbat2_det_voltage3);
+ }
+ 
++/* Below this a finished charge is a lowered limit (temperature), not full */
++#define CHR_FULL_VBAT	4250	/* mV */
++
++/* The charger is done: 100%, whatever part of a 1% step was left */
++static void fgr_chr_full_handler(struct mtk_battery *gm)
++{
++	struct mtk_battery_algo *algo = &gm->algo;
++	int vbat = gauge_get_int_property(GAUGE_PROP_BATTERY_VOLTAGE);
++
++	if (algo->ui_soc >= 10000 || vbat < CHR_FULL_VBAT)
++		return;
++
++	bm_err("[%s] ui_soc %d -> 10000, soc %d vbat %d\n",
++		__func__, algo->ui_soc, algo->soc, vbat);
++	algo->ui_soc = 10000;
++	algo->prev_car_bat0 = gauge_get_int_property(GAUGE_PROP_COULOMB);
++	fgr_update_uisoc_ht(gm);
++	fgr_update_uisoc_lt(gm);
++	fgr_int_end_flow(gm, FG_INTR_CHR_FULL);
++}
++
+ void do_fg_algo(struct mtk_battery *gm, unsigned int intr_num)
+ {
+ 	switch (intr_num) {
+@@ -1755,6 +1776,9 @@ void do_fg_algo(struct mtk_battery *gm, unsigned int intr_num)
+ 		fgr_vbat2_l_int_handler(gm);
+ 		fgr_int_end_flow(gm, FG_INTR_VBAT2_L);
+ 		break;
++	case FG_INTR_CHR_FULL:
++		fgr_chr_full_handler(gm);
++		break;
+ 	}
+ 	bm_debug("[%s] intr_num=0x%x\n", __func__, intr_num);
+ }
+diff --git a/drivers/power/supply/mtk_battery_daemon.c b/drivers/power/supply/mtk_battery_daemon.c
+index aeb75fe..e55d598 100644
+--- a/drivers/power/supply/mtk_battery_daemon.c
++++ b/drivers/power/supply/mtk_battery_daemon.c
+@@ -4925,6 +4925,21 @@ int wakeup_fg_daemon(unsigned int flow_state, int cmd, int para1)
+ 	}
+ }
+ 
++/* The charger says "full" once; asked again here in case that was missed */
++static void fg_check_chr_full(struct mtk_battery *gm)
++{
++	struct power_supply *chg_psy = gm->bs_data.chg_psy;
++	union power_supply_propval status;
++
++	if (!is_algo_active(gm) || IS_ERR_OR_NULL(chg_psy) ||
++		gm->bs_data.bat_status == POWER_SUPPLY_STATUS_DISCHARGING)
++		return;
++
++	if (!power_supply_get_property(chg_psy, POWER_SUPPLY_PROP_STATUS, &status) &&
++		status.intval == POWER_SUPPLY_STATUS_FULL)
++		wakeup_fg_algo(gm, FG_INTR_CHR_FULL);
++}
++
+ void fg_drv_update_daemon(struct mtk_battery *gm)
+ {
+ 
+@@ -4933,6 +4948,7 @@ void fg_drv_update_daemon(struct mtk_battery *gm)
+ 
+ 	fg_update_sw_iavg(gm);
+ 	fg_nafg_monitor(gm);
++	fg_check_chr_full(gm);
+ 
+ 	fg_current_iavg = gauge_get_average_current(gm, &valid);
+ 
+-- 
+2.39.0
+
