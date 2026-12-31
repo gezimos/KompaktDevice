@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gezimos <>
+Date: Sat, 26 Sep 2026 22:13:49 +0200
+Subject: [PATCH] Kompakt: update_engine: sideload reports its real progress
+
+Send set_progress as a fraction. "%.lf" has precision 0, so recovery only
+ever got 0 or 1.
+
+Give each stage the share of the bar it takes. Checking the written
+partitions had no share and finalizing had half, so the bar stopped at
+62 % on an install that was already finished. It now ends at 100 %.
+
+Change-Id: I509aace56a4c9aafb432dcb00edb2f2d20d7dc97
+---
+ aosp/sideload_main.cc | 24 ++++++++++++++++--------
+ 1 file changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/aosp/sideload_main.cc b/aosp/sideload_main.cc
+index 68086ad5e9400280715bb37b5e44b616ee26a637..cfb7e372fa351eeb083a8aaadaf4f375df1df03e 100644
+--- a/aosp/sideload_main.cc
++++ b/aosp/sideload_main.cc
+@@ -68,16 +68,22 @@ class SideloadDaemonState : public DaemonStateInterface,
+       const UpdateEngineStatus& update_engine_status) override {
+     UpdateStatus status = update_engine_status.status;
+     double progress = update_engine_status.progress;
+-    if (status_ != status && (status == UpdateStatus::DOWNLOADING ||
+-                              status == UpdateStatus::FINALIZING)) {
+-      // Split the progress bar in two parts for the two stages DOWNLOADING and
+-      // FINALIZING.
+-      ReportStatus(android::base::StringPrintf(
+-          "ui_print Step %d/2", status == UpdateStatus::DOWNLOADING ? 1 : 2));
+-      ReportStatus(android::base::StringPrintf("progress 0.5 0"));
++    if (status_ != status) {
++      // Kompakt: each stage gets the share of the bar it takes in time. VERIFYING
++      // had none and FINALIZING, which takes no time here, had half.
++      if (status == UpdateStatus::DOWNLOADING) {
++        ReportStatus("ui_print Step 1/2: writing");
++        ReportStatus("progress 0.93 0");
++      } else if (status == UpdateStatus::VERIFYING) {
++        ReportStatus("ui_print Step 2/2: checking");
++        ReportStatus("progress 0.06 0");
++      } else if (status == UpdateStatus::FINALIZING) {
++        ReportStatus("progress 0.01 0");
++      }
+     }
+     if (status_ != status || fabs(progress - progress_) > 0.005) {
+-      ReportStatus(android::base::StringPrintf("set_progress %.lf", progress));
++      // Kompakt: "%.lf" has precision 0 and only ever sent 0 or 1.
++      ReportStatus(android::base::StringPrintf("set_progress %.3lf", progress));
+     }
+     progress_ = progress;
+     status_ = status;
+@@ -89,6 +95,8 @@ class SideloadDaemonState : public DaemonStateInterface,
+           "ui_print Error applying update: %d (%s)",
+           error_code,
+           utils::ErrorCodeToString(error_code).c_str()));
++    } else {
++      ReportStatus("set_progress 1");
+     }
+     error_code_ = error_code;
+     brillo::MessageLoop::current()->BreakLoop();

@@ -23,7 +23,7 @@ Then build and pack the recovery boot image as in
 | `bootable/recovery` | `0004` | adbd runs as shell, not root, so recovery comes up on USB |
 | `bootable/recovery` | `0005` | the panel is cleared before the first frame, so the boot logo does not ghost under the menu |
 | `bootable/recovery` | `0006` | the log wraps at word boundaries |
-| `bootable/recovery` | `0007` | a progress bar with a percentage while installing |
+| `bootable/recovery` | `0007` | a progress bar with a percentage while installing; the signature check moves it by what it has read, not by a timer |
 | `bootable/recovery` | `0008` | Advanced → Switch to the other slot: the way back when an update does not boot; it cancels the unfinished update first and refuses once a merge has started |
 | `bootable/recovery` | `0009` | a successful install writes MediaTek's update-passed mark (1 at `misc`+4096), so Mudita's bootloader drops a remembered dm-verity error and stops asking for the power button at every start |
-| `system/update_engine` | `0001` | the sideload installer reports its progress, not just 0 or 1 |
+| `system/update_engine` | `0001` | the sideload installer reports its real progress, each stage with its share of the time, so the bar ends at 100 % instead of 62 % |

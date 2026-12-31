@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 01:00:00 +0100
+Subject: [PATCH] mm: multi-gen LRU: load the next page ahead of time, as on
+ 4.19
+
+Reclaim walks the oldest pages one by one with interrupts off, and each step
+waits for the next struct page to arrive from RAM. The 4.19 version of this
+loop prefetches it, the 5.10 one does not. Recorded on the phone, this part
+took 1.0 to 1.1 s of a 45 s test on 5.10 and 0.6 s on 4.19.
+---
+ mm/vmscan.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -4451,6 +4451,8 @@
+ 			VM_WARN_ON_ONCE_PAGE(PageActive(page), page);
+ 			VM_WARN_ON_ONCE_PAGE(page_is_file_lru(page) != type, page);
+ 			VM_WARN_ON_ONCE_PAGE(page_zonenum(page) != zone, page);
++
++			prefetchw_prev_lru_page(page, head, flags);
+ 
+ 			scanned += delta;
+ 
+-- 
+2.39.0

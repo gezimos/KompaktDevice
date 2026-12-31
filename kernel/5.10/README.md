@@ -172,6 +172,7 @@ measurements.
 | 0167 | file pages read ahead of use count as unused until an app uses them, as on 4.19 |
 | 0168 | after a disk read only the page an app asked for is mapped, as on 4.19; its neighbours no longer look used |
 | 0169 | swap compresses 6 to 11% faster, with a smaller lookup table |
+| 0170 | freeing memory loads the next page ahead of time, as on 4.19 |
 
 `0125`, `0127`–`0130`, `0146` and `0147` make e-ink faster than on 4.19.
 

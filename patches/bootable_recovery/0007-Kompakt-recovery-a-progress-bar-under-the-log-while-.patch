@@ -1,18 +1,38 @@
-From 7058f368252b5780752c9b22b0ef48540d5b52ae Mon Sep 17 00:00:00 2001
-From: Gezim <gezimos@users.noreply.github.com>
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gezimos <>
 Date: Sat, 26 Sep 2026 22:13:49 +0200
 Subject: [PATCH] Kompakt: recovery: a progress bar under the log while
  installing
 
-In text mode, draw a progress bar and percentage under the log while
-installing. It redraws only when the shown percentage changes.
+In text mode, show a progress bar and percentage under the log while
+installing. It changes only when the shown percentage does.
 
-Change-Id: I9abb2a9957e8abec9a39e9dc1ab86dac5f9e495c
+The signature check moves the bar by what it has read instead of a 60 s
+timer, and has 30 % of the bar, its share of the time.
+
+Change-Id: I9d0b10ac84c6894ebd33f9ed5af1d1ea4579c735
 ---
- recovery_ui/include/recovery_ui/screen_ui.h |  6 +++
- recovery_ui/screen_ui.cpp                   | 56 ++++++++++++++++++++-
- 2 files changed, 61 insertions(+), 1 deletion(-)
+ install/install.cpp                         |  5 +-
+ recovery_ui/include/recovery_ui/screen_ui.h |  5 ++
+ recovery_ui/screen_ui.cpp                   | 52 ++++++++++++++++++++-
+ 3 files changed, 59 insertions(+), 3 deletions(-)
 
+diff --git a/install/install.cpp b/install/install.cpp
+index 2e8b7655aecc816b3348c5d8ca9f0dca76a1a05d..bce4481e4de0f1d887fa8ef3572328c70f97387c 100644
+--- a/install/install.cpp
++++ b/install/install.cpp
+@@ -76,8 +76,9 @@ static constexpr int kRecoveryApiVersion = 3;
+ static_assert(kRecoveryApiVersion == RECOVERY_API_VERSION, "Mismatching recovery API versions.");
+ 
+ // Default allocation of progress bar segments to operations
+-static constexpr int VERIFICATION_PROGRESS_TIME = 60;
+-static constexpr float VERIFICATION_PROGRESS_FRACTION = 0.25;
++// Kompakt: no timer, the signature check reports how far it is.
++static constexpr int VERIFICATION_PROGRESS_TIME = 0;
++static constexpr float VERIFICATION_PROGRESS_FRACTION = 0.3;
+ // The charater used to separate dynamic fingerprints. e.x. sargo|aosp-sargo
+ #define FINGERPRING_SEPARATOR "|"
+ static constexpr auto&& RELEASE_KEYS_TAG = "release-keys";
 diff --git a/recovery_ui/include/recovery_ui/screen_ui.h b/recovery_ui/include/recovery_ui/screen_ui.h
 index 22be4fdab3d539f2af8b2ac8db53ad9b77509577..11f2836acd6cff9cc255aacdc74beb78c490dc34 100644
 --- a/recovery_ui/include/recovery_ui/screen_ui.h
@@ -30,7 +50,7 @@ index 22be4fdab3d539f2af8b2ac8db53ad9b77509577..11f2836acd6cff9cc255aacdc74beb78
    float progressScopeStart, progressScopeSize, progress;
    double progressScopeTime, progressScopeDuration;
 diff --git a/recovery_ui/screen_ui.cpp b/recovery_ui/screen_ui.cpp
-index 808fcdaa238a2d2ad79cafd06e2c58cc7893e9f6..b86d1bca2f8e1a123c38a40d09ea628d6937d46c 100644
+index ff2a4a3a577cca00d310e1e94d0e792d6523df99..c3827bc69071b62e6c48f8ab3f76fd379e19ab0c 100644
 --- a/recovery_ui/screen_ui.cpp
 +++ b/recovery_ui/screen_ui.cpp
 @@ -808,6 +808,45 @@ void ScreenRecoveryUI::draw_screen_locked() {
@@ -45,7 +65,7 @@ index 808fcdaa238a2d2ad79cafd06e2c58cc7893e9f6..b86d1bca2f8e1a123c38a40d09ea628d
 +  float p = progressScopeStart + progress * progressScopeSize;
 +  if (p < 0) p = 0;
 +  if (p > 1) p = 1;
-+  return static_cast<int>(p * 100);
++  return static_cast<int>(p * 100 + 0.5f);
 +}
 +
 +int ScreenRecoveryUI::TextProgressHeight() const {
