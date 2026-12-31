@@ -67,6 +67,11 @@ edit(f'{V}/lib/modules/modules.load', lambda s: ''.join(
 edit(f'{V}/etc/powercontable.xml', lambda s: s.replace(
     '/proc/perfmgr/boost_ctrl/eas_ctrl/perf_ta_uclamp_min', '/dev/cpuctl/top-app/cpu.uclamp.min'))
 
+# The composer reads each frame with the CPU. SurfaceFlinger then asks for a cached target: the copy
+# takes 1.9 ms a frame, 7.6 ms from the uncached one. Needs KompaktOS frameworks_native 0003.
+FB = 'debug.sf.kompakt.fb_cpu_read=1\n'
+edit(f'{V}/build.prop', lambda s: s if FB in s else s.rstrip('\n') + '\n' + FB)
+
 # System and vendor may be EROFS (tools/make-erofs.sh) or ext4: init tries the lines in order.
 def erofs(s):
     return re.sub(r'(?m)^((?:system|vendor) /(?:system|vendor) )ext4( ro .*\n)(?!(?:system|vendor) \S+ erofs)',
@@ -118,4 +123,5 @@ grep -q sched_util_clamp_min_rt_default "$V/etc/init/hw/init.project.rc" || { ec
 [ "$(grep -cE '^(system|vendor) /(system|vendor) erofs ro ' "$V/etc/fstab.mt6761")" = 2 ] || { echo "fstab: erofs lines"; exit 1; }
 if grep -l schedtune "$V/etc/task_profiles.json" "$V/etc/cgroups.json"; then echo "schedtune profiles left"; exit 1; fi
 grep -q '/dev/cpuctl/top-app/cpu.uclamp.min' "$V/etc/powercontable.xml" || { echo "powercontable.xml: launch boost"; exit 1; }
+[ "$(grep -c '^debug.sf.kompakt.fb_cpu_read=1$' "$V/build.prop")" = 1 ] || { echo "build.prop: cached target"; exit 1; }
 echo "APPLY_KERNEL_510_OK $REL"

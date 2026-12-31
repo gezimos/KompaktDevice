@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:44:33 +0100
+Subject: [PATCH] arm64: configs: kompakt: memory mapped in blocks, less GKI
+ hardening
+
+gki_defconfig turns on hardening that the 4.19 kernel does not have. KFENCE
+and RODATA_FULL each make arm64 map all memory in 4 KB pages, so walking page
+and rmap structures misses the TLB far more often. The workaround for a
+Cortex-A510 erratum selects RODATA_FULL; this phone has Cortex-A53 cores only.
+
+Off, with INIT_ON_ALLOC, UBSAN and the page allocator shuffle. Slab freelist
+hardening stays, the modules in the vendor image depend on its layout, and so
+does the zeroing of stack variables.
+
+Opening apps with memory full: 1431 ms, 1497 ms before. The kernel spends 8%
+less time freeing memory, and 6 MB of page tables are gone.
+---
+ arch/arm64/configs/kompakt.config | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm64/configs/kompakt.config b/arch/arm64/configs/kompakt.config
+index 43118e379..d34c9fe9c 100644
+--- a/arch/arm64/configs/kompakt.config
++++ b/arch/arm64/configs/kompakt.config
+@@ -219,3 +219,11 @@ CONFIG_INTERCONNECT_MTK_MMQOS_MT6761=y
+ # register for LK, as 4.19; a module nobody loads lost it
+ CONFIG_REBOOT_MODE=y
+ CONFIG_SYSCON_REBOOT_MODE=y
++# GKI hardening the 4.19 kernel does not have. KFENCE or RODATA_FULL alone maps all memory in 4 KB
++# pages, which costs TLB misses on the Cortex-A53; the Cortex-A510 workaround selects RODATA_FULL
++# CONFIG_KFENCE is not set
++# CONFIG_ARM64_ERRATUM_2454944 is not set
++# CONFIG_RODATA_FULL_DEFAULT_ENABLED is not set
++# CONFIG_INIT_ON_ALLOC_DEFAULT_ON is not set
++# CONFIG_UBSAN is not set
++# CONFIG_SHUFFLE_PAGE_ALLOCATOR is not set

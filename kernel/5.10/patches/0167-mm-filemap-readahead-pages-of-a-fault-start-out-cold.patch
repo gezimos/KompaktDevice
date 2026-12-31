@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:45:00 +0200
+Subject: [PATCH] mm: filemap: readahead pages of a fault start out cold, as on
+ 4.19
+
+A fault on a file page that is not in memory also reads its neighbours, 32 pages
+by default. The multi-gen LRU puts every page added during a fault in the
+youngest generation, so unused neighbours stay and used pages are reclaimed
+instead.
+
+On 4.19 most of these faults are speculative, and that path does not mark the
+task as in a fault. Recorded on the phone, 6% of the refaults on 4.19 had the
+mark, on 5.10 95% of those of files. Take the mark off during readahead.
+---
+ mm/filemap.c | 24 ++++++++++++++++++++++--
+ 1 file changed, 22 insertions(+), 2 deletions(-)
+
+--- a/mm/filemap.c
++++ b/mm/filemap.c
+@@ -2698,6 +2698,26 @@
+ 		page_cache_async_readahead(mapping, ra, file,
+ 					   page, offset, ra->ra_pages);
+ 	}
++	return fpin;
++}
++
++/*
++ * A fault asks for one page. The pages readahead brings along were not used
++ * yet, so the multi-gen LRU must not take them for faulted-in, hot ones.
++ */
++static struct file *mmap_readahead(struct vm_fault *vmf, struct page *page)
++{
++	struct file *fpin;
++#ifdef CONFIG_LRU_GEN
++	bool in_lru_fault = current->in_lru_fault;
++
++	current->in_lru_fault = false;
++#endif
++	fpin = page ? do_async_mmap_readahead(vmf, page) :
++		      do_sync_mmap_readahead(vmf);
++#ifdef CONFIG_LRU_GEN
++	current->in_lru_fault = in_lru_fault;
++#endif
+ 	return fpin;
+ }
+ 
+@@ -2805,13 +2825,13 @@
+ 		 * We found the page, so try async readahead before
+ 		 * waiting for the lock.
+ 		 */
+-		fpin = do_async_mmap_readahead(vmf, page);
++		fpin = mmap_readahead(vmf, page);
+ 	} else if (!page) {
+ 		/* No page in the page cache at all */
+ 		count_vm_event(PGMAJFAULT);
+ 		count_memcg_event_mm(vmf->vma->vm_mm, PGMAJFAULT);
+ 		ret = VM_FAULT_MAJOR;
+-		fpin = do_sync_mmap_readahead(vmf);
++		fpin = mmap_readahead(vmf, NULL);
+ retry_find:
+ 		page = pagecache_get_page(mapping, offset,
+ 					  FGP_CREAT|FGP_FOR_MMAP,
+-- 
+2.39.0

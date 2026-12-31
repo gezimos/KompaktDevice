@@ -51,6 +51,9 @@ This puts the modules, the composer and the SELinux labels into the vendor image
 image is 8 MiB larger, and the 4.19 kernel does not run on it. KompaktOS 1.5's test
 vendor image is made with it and runs on the phone, as ext4 and as EROFS (`tools/make-erofs.sh`).
 
+It also sets `debug.sf.kompakt.fb_cpu_read=1`. With KompaktOS frameworks_native 0003 SurfaceFlinger then gives the
+composer a frame it can read fast: 1.9 ms a frame for the copy, 7.6 ms without.
+
 ```sh
 kernel/5.10/tools/pack-boot.sh <lineage tree> out510 <KompaktOS boot.img> <stock dtbo.img> <lk.img> boot.img dtbo.img
 ```
@@ -160,6 +163,13 @@ measurements.
 | 0157, 0158 | quieter kernel log (4.19 patches 0076 and 0075) |
 | 0159 | the shown battery percentage no longer falls twice as fast as the battery |
 | 0160 | the battery shows 100% when the charger is done; it could stay at 95% |
+| 0161 | page faults on files and swap without `mmap_lock`, as on 4.19: apps open faster when memory is full |
+| 0162 | memory mapped in blocks and less GKI hardening (KFENCE, RODATA_FULL, INIT_ON_ALLOC, UBSAN off), as on 4.19 |
+| 0163 | graphics memory no longer makes the kernel compact memory, as on 4.19 |
+| 0164 | memory reclaim skips the per-app slab lists, which are not in use |
+| 0165 | 0094 taken out again: slightly better without it |
+| 0166 | memory reclaim no longer searches the memory map for every page it looks at, as on 4.19 |
+| 0167 | file pages read ahead of use count as unused until an app uses them, as on 4.19 |
 
 `0125`, `0127`–`0130`, `0146` and `0147` make e-ink faster than on 4.19.
 

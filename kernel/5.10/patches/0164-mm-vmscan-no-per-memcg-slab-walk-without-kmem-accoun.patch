@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:56:07 +0100
+Subject: [PATCH] mm: vmscan: no per-memcg slab walk without kmem accounting
+
+The kernel boots with cgroup.memory=nokmem, yet reclaim goes through every
+slab shrinker of every app's memcg to skip each one. 4.19 returns at once.
+Clear the shrinker's bit when it is skipped; list_lru_add() sets it again if
+kmem accounting starts.
+---
+ mm/vmscan.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 4af4ea953..6045c3043 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -621,8 +621,11 @@ static unsigned long shrink_slab_memcg(gfp_t gfp_mask, int nid,
+ 
+ 		/* Call non-slab shrinkers even though kmem is disabled */
+ 		if (!memcg_kmem_enabled() &&
+-		    !(shrinker->flags & SHRINKER_NONSLAB))
++		    !(shrinker->flags & SHRINKER_NONSLAB)) {
++			/* set again by list_lru_add() if kmem accounting starts */
++			clear_bit(i, map->map);
+ 			continue;
++		}
+ 
+ 		ret = do_shrink_slab(&sc, shrinker, priority);
+ 		if (ret == SHRINK_EMPTY) {

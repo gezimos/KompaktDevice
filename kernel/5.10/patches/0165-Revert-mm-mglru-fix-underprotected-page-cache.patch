@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:56:07 +0100
+Subject: [PATCH] Revert "mm/mglru: fix underprotected page cache"
+
+No KompaktOS release on 4.19 has this fix. Opening apps with memory full is
+slightly better without it: less swapped out, shorter memory stalls and
+1573 ms an app, 1688 ms with it (one round each).
+---
+ include/linux/mm_inline.h | 23 +++++++++--------------
+ mm/vmscan.c               |  2 +-
+ mm/workingset.c           |  6 +++---
+ 3 files changed, 13 insertions(+), 18 deletions(-)
+
+diff --git a/include/linux/mm_inline.h b/include/linux/mm_inline.h
+index a029f20bc..a47c22d29 100644
+--- a/include/linux/mm_inline.h
++++ b/include/linux/mm_inline.h
+@@ -225,27 +225,22 @@ static inline bool lru_gen_add_page(struct lruvec *lruvec, struct page *page, bo
+ 	if (PageUnevictable(page) || !lrugen->enabled)
+ 		return false;
+ 	/*
+-	 * There are four common cases for this page:
+-	 * 1. If it's hot, i.e., freshly faulted in, add it to the youngest
+-	 *    generation, and it's protected over the rest below.
+-	 * 2. If it can't be evicted immediately, i.e., a dirty page pending
+-	 *    writeback, add it to the second youngest generation.
+-	 * 3. If it should be evicted first, e.g., cold and clean from
+-	 *    rotate_reclaimable_page(), add it to the oldest generation.
+-	 * 4. Everything else falls between 2 & 3 above and is added to the
+-	 *    second oldest generation if it's considered inactive, or the
+-	 *    oldest generation otherwise. See lru_gen_is_active().
++	 * There are three common cases for this page:
++	 * 1. If it's hot, e.g., freshly faulted in or previously hot and
++	 *    migrated, add it to the youngest generation.
++	 * 2. If it's cold but can't be evicted immediately, i.e., an anon page
++	 *    not in swapcache or a dirty page pending writeback, add it to the
++	 *    second oldest generation.
++	 * 3. Everything else (clean, cold) is added to the oldest generation.
+ 	 */
+ 	if (PageActive(page))
+ 		seq = lrugen->max_seq;
+ 	else if ((type == LRU_GEN_ANON && !PageSwapCache(page)) ||
+ 		 (PageReclaim(page) &&
+ 		  (PageDirty(page) || PageWriteback(page))))
+-		seq = lrugen->max_seq - 1;
+-	else if (reclaiming || lrugen->min_seq[type] + MIN_NR_GENS >= lrugen->max_seq)
+-		seq = lrugen->min_seq[type];
+-	else
+ 		seq = lrugen->min_seq[type] + 1;
++	else
++		seq = lrugen->min_seq[type];
+ 
+ 	gen = lru_gen_from_seq(seq);
+ 	flags = (gen + 1UL) << LRU_GEN_PGOFF;
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 6045c3043..3aa850cce 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -4356,7 +4356,7 @@ static bool sort_page(struct lruvec *lruvec, struct page *page, struct scan_cont
+ 	}
+ 
+ 	/* protected */
+-	if (tier > tier_idx || refs == BIT(LRU_REFS_WIDTH)) {
++	if (tier > tier_idx) {
+ 		int hist = lru_hist_from_seq(lrugen->min_seq[type]);
+ 
+ 		gen = page_inc_gen(lruvec, page, false);
+diff --git a/mm/workingset.c b/mm/workingset.c
+index 6550a8933..c4a6bc03a 100644
+--- a/mm/workingset.c
++++ b/mm/workingset.c
+@@ -289,10 +289,10 @@ static void lru_gen_refault(struct page *page, void *shadow)
+ 	 * 1. For pages accessed through page tables, hotter pages pushed out
+ 	 *    hot pages which refaulted immediately.
+ 	 * 2. For pages accessed multiple times through file descriptors,
+-	 *    they would have been protected by sort_page().
++	 *    numbers of accesses might have been out of the range.
+ 	 */
+-	if (lru_gen_in_fault() || refs >= BIT(LRU_REFS_WIDTH) - 1) {
+-		set_mask_bits(&page->flags, 0, LRU_REFS_MASK | BIT(PG_workingset));
++	if (lru_gen_in_fault() || refs == BIT(LRU_REFS_WIDTH)) {
++		SetPageWorkingset(page);
+ 		mod_lruvec_state(lruvec, WORKINGSET_RESTORE_BASE + type, delta);
+ 	}
+ unlock:

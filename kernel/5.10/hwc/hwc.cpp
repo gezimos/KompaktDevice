@@ -156,6 +156,8 @@ void wait_fence(int fd)
 }
 
 // The gralloc handle's first fd is the buffer's dma-buf. RGBA_8888 in, XRGB8888 (B,G,R,X) out.
+// With debug.sf.kompakt.fb_cpu_read=1 the target is mapped cached; the two SYNC calls then keep the
+// CPU from reading stale pixels (without them: 8512 wrong pixels in 300 frames).
 bool blit(buffer_handle_t h)
 {
 	if (!h || h->numFds < 1)

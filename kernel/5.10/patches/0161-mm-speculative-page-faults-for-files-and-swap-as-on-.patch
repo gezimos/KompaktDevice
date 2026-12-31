@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:44:33 +0100
+Subject: [PATCH] mm: speculative page faults for files and swap, as on 4.19
+
+The 4.19 kernel handles page faults on file mappings and on swapped out pages
+without taking mmap_lock. Here the file path waits for a boot option that
+MediaTek passes on newer boards only, and the swap path for a vendor hook that
+nothing registers, so app threads queued on mmap_lock while apps were opening.
+
+Both on. Opening apps with memory full: 1531 ms, 1603 ms before.
+---
+ mm/memory.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/mm/memory.c b/mm/memory.c
+index 3728566ab..93a7b2ef2 100644
+--- a/mm/memory.c
++++ b/mm/memory.c
+@@ -2792,7 +2792,8 @@ bool pte_map_lock_addr(struct vm_fault *vmf, unsigned long addr)
+ 	return __pte_map_lock_speculative(vmf, addr);
+ }
+ 
+-static bool __read_mostly allow_file_spec_access;
++/* on by default, as in our 4.19 kernel; MediaTek's newer boards pass the boot option */
++static bool __read_mostly allow_file_spec_access = true;
+ static int __init allow_file_spec_access_setup(char *str)
+ {
+ 	allow_file_spec_access = true;
+@@ -3649,6 +3650,8 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
+ 
+ 		/* ksm_might_need_to_copy() needs a stable VMA, spf can't be used */
+ #ifndef CONFIG_KSM
++		/* swap is zram here: read synchronously, no readahead */
++		allow_swap_spf = true;
+ 		trace_android_vh_do_swap_page_spf(&allow_swap_spf);
+ #endif
+ 		if (!allow_swap_spf) {

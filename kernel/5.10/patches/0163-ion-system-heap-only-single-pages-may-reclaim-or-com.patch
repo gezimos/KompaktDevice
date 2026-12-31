@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:56:07 +0100
+Subject: [PATCH] ion: system heap: only single pages may reclaim or compact
+
+The heap asks for 64 KB blocks with full reclaim, so with memory full each
+graphics buffer makes the kernel compact memory. MediaTek's 4.19 heap lets
+only single pages do that, and falls back to smaller blocks at once.
+
+Opening apps with memory full: 6 forced compactions, 540 before.
+---
+ drivers/staging/android/ion/heaps/ion_system_heap.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/staging/android/ion/heaps/ion_system_heap.c b/drivers/staging/android/ion/heaps/ion_system_heap.c
+index fc6304929..0a1ed1b72 100644
+--- a/drivers/staging/android/ion/heaps/ion_system_heap.c
++++ b/drivers/staging/android/ion/heaps/ion_system_heap.c
+@@ -238,7 +238,8 @@ static int ion_system_heap_create_pools(struct ion_page_pool **pools)
+ 		struct ion_page_pool *pool;
+ 		gfp_t gfp_flags = low_order_gfp_flags;
+ 
+-		if (orders[i] > 4)
++		/* only single pages may reclaim or compact, as in MediaTek's 4.19 heap */
++		if (orders[i])
+ 			gfp_flags = high_order_gfp_flags;
+ 
+ 		pool = ion_page_pool_create(gfp_flags, orders[i]);

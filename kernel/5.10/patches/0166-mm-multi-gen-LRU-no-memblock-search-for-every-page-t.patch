@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:30:00 +0200
+Subject: [PATCH] mm: multi-gen LRU: no memblock search for every page table
+ entry
+
+On arm64 pfn_valid() searches memblock. get_pte_pfn() and get_pmd_pfn() call
+it for every entry they look at, only to warn. In a 45 s recording on the
+phone that was about 2.5% of kswapd's time. 4.19 has it as VM_BUG_ON(), which
+is not in a normal build; make it the same here.
+---
+ mm/vmscan.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -3427,8 +3427,7 @@
+ 	if (WARN_ON_ONCE(pte_devmap(pte) || pte_special(pte)))
+ 		return -1;
+ 
+-	if (WARN_ON_ONCE(!pfn_valid(pfn)))
+-		return -1;
++	VM_WARN_ON_ONCE(!pfn_valid(pfn));
+ 
+ 	return pfn;
+ }
+@@ -3446,8 +3445,7 @@
+ 	if (WARN_ON_ONCE(pmd_devmap(pmd)))
+ 		return -1;
+ 
+-	if (WARN_ON_ONCE(!pfn_valid(pfn)))
+-		return -1;
++	VM_WARN_ON_ONCE(!pfn_valid(pfn));
+ 
+ 	return pfn;
+ }
+-- 
+2.39.0
