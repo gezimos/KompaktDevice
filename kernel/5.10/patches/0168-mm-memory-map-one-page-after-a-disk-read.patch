@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:15:00 +0200
+Subject: [PATCH] mm: memory: map one page after a disk read, as on 4.19
+
+A fault on a file page that is not in memory reads it with the mmap lock
+dropped and then starts over. The second try finds the neighbours that
+readahead brought along and maps up to 15 of them. The Cortex-A53 has no
+hardware access flag, so they are mapped as used, and reclaim has to walk
+their mappings and keeps pages no app touched.
+
+On 4.19 the speculative path reads the page without starting over and maps
+only that one. Recorded on the phone, 5.10 spent three times as long as 4.19
+looking up the mappings of file pages. Skip fault-around on the second try. A
+neighbour that is used gets mapped by its own fault.
+---
+ mm/memory.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/mm/memory.c b/mm/memory.c
+index 93a7b2ef2..ab2fe230d 100644
+--- a/mm/memory.c
++++ b/mm/memory.c
+@@ -4414,6 +4414,13 @@ static vm_fault_t do_read_fault(struct vm_fault *vmf)
+ 	 * something).
+ 	 */
+ 	trace_android_vh_should_fault_around(vmf, &should_around);
++	/*
++	 * Second try after a disk read: map only the page that was asked for.
++	 * The neighbours readahead brought along were not used yet, and
++	 * mapping them would make them look used.
++	 */
++	if (vmf->flags & FAULT_FLAG_TRIED)
++		should_around = false;
+ 	if (vma->vm_ops->map_pages && fault_around_bytes >> PAGE_SHIFT > 1 && should_around) {
+ 		if (likely(!userfaultfd_minor(vmf->vma))) {
+ 			ret = do_fault_around(vmf);
+-- 
+2.39.0
+

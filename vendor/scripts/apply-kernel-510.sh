@@ -53,6 +53,10 @@ for f in glob.glob(f'{V}/etc/init/hw/*init*.rc'):    # the modules removed above
 RT = '    write /proc/sys/kernel/sched_util_clamp_min_rt_default 0\n'
 edit(f'{V}/etc/init/hw/init.project.rc', lambda s: s if RT in s else s.replace('\non init\n', '\non init\n' + RT, 1))
 
+# trace_mmstat.ko is gone; the trace folder made for it still holds about 9 MB of memory
+for f in glob.glob(f'{V}/etc/init/hw/*init*.rc'):
+    edit(f, lambda s: re.sub(r'(?m)^# start mmstat\non property:sys\.boot_completed=1\n(?: +.*/instances/mmstat.*\n)+\n?', '', s))
+
 edit(f'{V}/lib/modules/modules.dep', lambda s: ''.join(
     l for l in s.splitlines(True) if not re.search(r'fpsgo|met\.ko|accdet|mmstat|eink|pvrsrvkm', l)) +
     '/vendor/lib/modules/pvrsrvkm.ko:\n'
@@ -119,6 +123,7 @@ EOF
 
 if grep -rnE '(fpsgo|mt6357-accdet|trace_mmstat|meink)\.ko' "$V"/etc/init | grep -v '#'; then echo "4.19 modules still loaded"; exit 1; fi
 grep -c 'modprobe.*\(pvrsrvkm\|meink_hal\|kompakt_eink\|meink_loader\)\.ko$' "$V/etc/init/hw/init.project.rc" | grep -qx 4 || { echo "rc: modprobe lines"; exit 1; }
+if grep -rn 'instances/mmstat' "$V"/etc/init; then echo "rc: mmstat trace left"; exit 1; fi
 grep -q sched_util_clamp_min_rt_default "$V/etc/init/hw/init.project.rc" || { echo "rc: real-time clamp"; exit 1; }
 [ "$(grep -cE '^(system|vendor) /(system|vendor) erofs ro ' "$V/etc/fstab.mt6761")" = 2 ] || { echo "fstab: erofs lines"; exit 1; }
 if grep -l schedtune "$V/etc/task_profiles.json" "$V/etc/cgroups.json"; then echo "schedtune profiles left"; exit 1; fi

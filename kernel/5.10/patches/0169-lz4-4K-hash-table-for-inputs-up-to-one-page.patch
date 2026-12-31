@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gezim <gezimos@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:15:00 +0200
+Subject: [PATCH] lz4: 4K hash table for inputs up to one page
+
+zram compresses one 4K page at a time with a 16K hash table, which is
+cleared for every page and takes half of the Cortex-A53's 32K L1 cache. LZ4
+is about a third of the work kswapd does under memory pressure.
+
+Use a 4K table for inputs up to 4K. On 12000 pages read back from the
+phone's zram, five runs: 16.5-17.9 us per page before, 15.5-15.9 us after, 0.3%
+more bytes stored. The format is the same, larger inputs are not changed.
+---
+ lib/lz4/lz4_compress.c | 24 ++++++++++++++++++++----
+ lib/lz4/lz4defs.h      |  9 ++++++++-
+ 2 files changed, 28 insertions(+), 5 deletions(-)
+
+diff --git a/lib/lz4/lz4_compress.c b/lib/lz4/lz4_compress.c
+index 90bb67994..db5a24cff 100644
+--- a/lib/lz4/lz4_compress.c
++++ b/lib/lz4/lz4_compress.c
+@@ -49,7 +49,10 @@ static FORCE_INLINE U32 LZ4_hash4(
+ 	U32 sequence,
+ 	tableType_t const tableType)
+ {
+-	if (tableType == byU16)
++	if (tableType == byU16Small)
++		return ((sequence * 2654435761U)
++			>> ((MINMATCH * 8) - LZ4_SMALL_HASHLOG));
++	else if (tableType == byU16)
+ 		return ((sequence * 2654435761U)
+ 			>> ((MINMATCH * 8) - (LZ4_HASHLOG + 1)));
+ 	else
+@@ -111,6 +114,7 @@ static void LZ4_putPositionOnHash(
+ 		return;
+ 	}
+ 	case byU16:
++	case byU16Small:
+ 	{
+ 		U16 *hashTable = (U16 *) tableBase;
+ 
+@@ -283,7 +287,8 @@ static FORCE_INLINE int LZ4_compress_generic(
+ 			} while (((dictIssue == dictSmall)
+ 					? (match < lowRefLimit)
+ 					: 0)
+-				|| ((tableType == byU16)
++				|| ((tableType == byU16 ||
++				     tableType == byU16Small)
+ 					? 0
+ 					: (match + MAX_DISTANCE < ip))
+ 				|| (LZ4_read32(match + refDelta)
+@@ -470,11 +475,22 @@ static int LZ4_compress_fast_extState(
+ 	const tableType_t tableType = byPtr;
+ #endif
+ 
+-	LZ4_resetStream((LZ4_stream_t *)state);
+-
+ 	if (acceleration < 1)
+ 		acceleration = LZ4_ACCELERATION_DEFAULT;
+ 
++	if (inputSize <= LZ4_SMALL_INPUT &&
++	    maxOutputSize >= LZ4_COMPRESSBOUND(inputSize)) {
++		memset(ctx->hashTable, 0, sizeof(U16) << LZ4_SMALL_HASHLOG);
++		ctx->dictionary = NULL;
++		ctx->dictSize = 0;
++		return LZ4_compress_generic(ctx, source,
++			dest, inputSize, 0,
++			noLimit, byU16Small, noDict,
++			noDictIssue, acceleration);
++	}
++
++	LZ4_resetStream((LZ4_stream_t *)state);
++
+ 	if (maxOutputSize >= LZ4_COMPRESSBOUND(inputSize)) {
+ 		if (inputSize < LZ4_64Klimit)
+ 			return LZ4_compress_generic(ctx, source,
+diff --git a/lib/lz4/lz4defs.h b/lib/lz4/lz4defs.h
+index 673bd206a..433ef0751 100644
+--- a/lib/lz4/lz4defs.h
++++ b/lib/lz4/lz4defs.h
+@@ -86,6 +86,13 @@ typedef uintptr_t uptrval;
+ 
+ #define HASH_UNIT sizeof(size_t)
+ 
++/*
++ * Inputs up to one 4K page, which is all zram has, use a 4K hash table: the
++ * 16K one takes half of a 32K L1 cache and is cleared for every page.
++ */
++#define LZ4_SMALL_INPUT 4096
++#define LZ4_SMALL_HASHLOG 11
++
+ #define KB (1 << 10)
+ #define MB (1 << 20)
+ #define GB (1U << 30)
+@@ -232,7 +239,7 @@ static FORCE_INLINE unsigned int LZ4_count(
+ }
+ 
+ typedef enum { noLimit = 0, limitedOutput = 1 } limitedOutput_directive;
+-typedef enum { byPtr, byU32, byU16 } tableType_t;
++typedef enum { byPtr, byU32, byU16, byU16Small } tableType_t;
+ 
+ typedef enum { noDict = 0, withPrefix64k, usingExtDict } dict_directive;
+ typedef enum { noDictIssue = 0, dictSmall } dictIssue_directive;
+-- 
+2.39.0
+
